@@ -1,0 +1,44 @@
+services:
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      ORIGIN: https://${DOMAIN:?Set DOMAIN in .env}
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD","python","-c","import socket;socket.create_connection(('127.0.0.1',8000),2).close()"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certificates:/data
+  backup:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      BACKUP_KEY_FILE: /run/secrets/backup_key
+    secrets: [backup_key]
+    volumes:
+      - ./data:/data
+      - ./backups:/backups
+    command: ["python","manage.py","schedule"]
+secrets:
+  backup_key:
+    file: ./backup.key
+volumes:
+  certificates:

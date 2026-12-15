@@ -1,0 +1,19 @@
+{$DOMAIN} {
+    encode gzip zstd
+    header {
+        Referrer-Policy "no-referrer"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+    }
+    handle /api/* {
+        request_body {
+            max_size 22MB
+        }
+        reverse_proxy api:8000
+    }
+    handle {
+        root * /srv
+        file_server
+    }
+}
