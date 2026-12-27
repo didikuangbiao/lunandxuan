@@ -350,11 +350,17 @@ def register(app, auth, now, zone, clean_photo):
         try:
             model = _whisper
         except NameError:
-            model = _whisper = WhisperModel("base", device="cpu", compute_type="int8", download_root="/data/whisper", local_files_only=True)
+            model = _whisper = WhisperModel("small", device="cpu", compute_type="int8", download_root="/data/whisper", local_files_only=True)
         segments, _ = model.transcribe(
-            io.BytesIO(row["media"]), language="zh", vad_filter=True
+            io.BytesIO(row["media"]), language="zh", vad_filter=True, initial_prompt="以下是简体中文的普通话录音。"
         )
         text = "".join(s.text for s in segments).strip()
+        try:
+            from zhconv import convert
+
+            text = convert(text, "zh-cn")
+        except Exception:
+            pass
         require(text, "没听清，再录一次试试")
         db.execute("UPDATE keepsakes SET transcript=? WHERE id=?", (text, key))
         return {"transcript": text}
