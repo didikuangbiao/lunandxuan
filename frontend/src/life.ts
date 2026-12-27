@@ -11,6 +11,7 @@ export type Keepsake = {
   due: number;
   seen: number;
   mime: string | null;
+  transcript?: string | null;
 };
 export type Decor = { slot: string; style: number; x: number };
 export type Life = {

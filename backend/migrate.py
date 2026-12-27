@@ -30,6 +30,9 @@ def initialize(db):
             statement = ""
     if statement.strip():
         raise RuntimeError("incomplete schema")
+    cols = [r[1] for r in db.execute("PRAGMA table_info(keepsakes)")]
+    if cols and "transcript" not in cols:
+        db.execute("ALTER TABLE keepsakes ADD COLUMN transcript TEXT")
     if legacy:
         db.execute("""INSERT INTO sessions(hash,uid,expires,label)
             SELECT hash,uid,expires,'原登录设备' FROM previous_sessions""")

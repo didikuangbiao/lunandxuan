@@ -165,7 +165,7 @@ def snapshot(db, u, dt):
         care=rows("SELECT * FROM care ORDER BY id DESC LIMIT 80"),
         flowers=rows("SELECT * FROM flowers ORDER BY id DESC"),
         keepsakes=rows(
-            "SELECT id,uid,kind,spot,body,at,due,seen,mime FROM keepsakes WHERE uid=? OR due<=? ORDER BY id DESC",
+            "SELECT id,uid,kind,spot,body,at,due,seen,mime,transcript FROM keepsakes WHERE uid=? OR due<=? ORDER BY id DESC",
             u,
             stamp,
         ),
@@ -330,6 +330,34 @@ def register(app, auth, now, zone, clean_photo):
         ).fetchone()
         require(row and row["media"], "暂不可用", 404)
         return Response(row["media"], media_type=row["mime"])
+
+
+    @app.post("/api/keepsakes/{key}/transcribe")
+    def transcribe(key: int, user=auth):
+        db, u = user
+        row = db.execute(
+            "SELECT mime,media,transcript FROM keepsakes WHERE id=? AND (uid=? OR due<=?)",
+            (key, u, now()),
+        ).fetchone()
+        require(row and row["media"] and (row["mime"] or "").startswith("audio/"), "暂不可用", 404)
+        if row["transcript"]:
+            return {"transcript": row["transcript"]}
+        import io
+
+        from faster_whisper import WhisperModel
+
+        global _whisper
+        try:
+            model = _whisper
+        except NameError:
+            model = _whisper = WhisperModel("base", device="cpu", compute_type="int8", download_root="/data/whisper", local_files_only=True)
+        segments, _ = model.transcribe(
+            io.BytesIO(row["media"]), language="zh", vad_filter=True
+        )
+        text = "".join(s.text for s in segments).strip()
+        require(text, "没听清，再录一次试试")
+        db.execute("UPDATE keepsakes SET transcript=? WHERE id=?", (text, key))
+        return {"transcript": text}
 
     @app.put("/api/keepsakes/{key}")
     def seen(key: int, user=auth):
