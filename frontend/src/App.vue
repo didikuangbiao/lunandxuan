@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted, watch } from "vue";
+import { computed, ref, onMounted, onUnmounted, watch, nextTick } from "vue";
 import Security from "./Security.vue";
 import SignIn from "./SignIn.vue";
 import PushSettings from "./PushSettings.vue";
 import Sketch from "./Sketch.vue";
+import Companions from "./Companions.vue";
+const companions = ref<InstanceType<typeof Companions>>();
+const editing = ref(false),
+  meeting = ref(false);
+function meetRoom() {
+  meeting.value = true;
+  window.setTimeout(() => (meeting.value = false), 2200);
+}
 import Room from "./Room.vue";
 import Scene from "./Scene.vue";
 import {
@@ -353,6 +361,9 @@ async function exportCard() {
   }
 }
 const alertNames: Record<string, string> = {
+  sky: "邀你去看星星",
+  heart: "收到了心跳",
+  voice: "收到声音便利贴",
   login: "有新设备登录",
   assist: "伴侣申请找回账号",
   question: "有新的提问",
@@ -373,6 +384,9 @@ async function readAlert(a: { id: number; kind: string }) {
     openNotice(
       (
         {
+          sky: "星空邀请",
+          heart: "心跳",
+          voice: "声音便利贴",
           question: "问答",
           answer: "问答",
           drawing: "小屋",
@@ -392,6 +406,8 @@ async function logout() {
 }
 function openNotice(section: string) {
   if (!home.state || panel.value || home.busy) return;
+  if (["星空邀请", "心跳", "声音便利贴"].includes(section))
+    return companions.value?.open(section);
   if (inside.value) return;
   if (section === "账号与安全") return show(section);
   if (section === "小屋") return enterRoom();
@@ -418,6 +434,7 @@ onMounted(async () => {
   token.value = new URLSearchParams(location.hash.slice(1)).get("invite") || "";
   if (token.value) history.replaceState(null, "", "/");
   await home.sync();
+  await nextTick();
   navigator.serviceWorker?.addEventListener("message", onPush);
   const section = new URLSearchParams(location.search).get("notice");
   if (section && !token.value) {
@@ -471,6 +488,7 @@ onUnmounted(() => {
           <template v-if="page"><Sketch name="爱心" />我们的故事</template
           ><img v-else src="./art/logo.png" alt="同一天" />
         </h1>
+        <div id="presence" v-show="!page"></div>
         <button
           v-if="s.alerts?.length"
           class="alert-count"
@@ -484,6 +502,14 @@ onUnmounted(() => {
           <img src="./art/settings.png" alt="" />
         </button>
       </header>
+      <Companions
+        v-if="s.life"
+        ref="companions"
+        :inside="inside"
+        :memory="!!page"
+        @edit="editing = $event"
+        @meet="meetRoom"
+      />
       <template v-if="!page">
         <section class="hero">
           <div class="love" @click="show('设置')">
@@ -741,7 +767,9 @@ onUnmounted(() => {
       <Room
         v-if="inside"
         :initial="artwork"
-        :hug="hugging"
+        :editing="editing"
+        @life="(section, spot) => companions?.open(section, spot)"
+        :hug="hugging || meeting"
         @tap="tap"
         @exit="inside = false"
         @mail="unread.length ? openL(unread[0]) : show('写封信')"

@@ -118,6 +118,16 @@ try {
     await a.locator(".shade").waitFor({ state: "hidden" });
     await sync(b);
     await b.locator(".climate").filter({ hasText: label }).waitFor();
+    assert(
+      await a
+        .locator(".stage")
+        .evaluate(
+          (el) =>
+            getComputedStyle(el).clipPath === "none" &&
+            el.getBoundingClientRect().width > innerWidth * 0.8,
+        ),
+      key + " scene should stay full size",
+    );
     await capture(a, key);
     await checkFaces(a, key);
   }

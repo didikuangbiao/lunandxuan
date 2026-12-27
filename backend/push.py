@@ -141,6 +141,15 @@ def dispatch(connect, clock, send):
         ).fetchone()
         if not job:
             return False
+        if (
+            job["kind"] not in ("login", "assist")
+            and db.execute(
+                "SELECT 1 FROM nights WHERE uid=? AND ((start<=? AND wake>?) OR (start<=? AND wake>?))",
+                (job["uid"], stamp, stamp, job["due"], job["due"]),
+            ).fetchone()
+        ):
+            db.execute("DELETE FROM push_jobs WHERE id=?", (job["id"],))
+            return True
         sub = db.execute(
             "SELECT subscription FROM push_subscriptions WHERE device=?",
             (job["device"],),

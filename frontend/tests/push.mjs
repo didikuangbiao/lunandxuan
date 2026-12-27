@@ -56,6 +56,9 @@ test("锁屏不显示消息内容，打开的页面收到同步信号", async ()
 });
 test("关闭页面后点击提醒只打开本站允许的分类", async () => {
   for (const [kind, expected] of [
+    ["sky", "星空邀请"],
+    ["heart", "心跳"],
+    ["voice", "声音便利贴"],
     ["answer", "问答"],
     ["question", "问答"],
     ["hug", "今天"],

@@ -23,6 +23,7 @@ export type Interaction = Note & {
   reply: string;
 };
 export type State = {
+  life: import("./life").Life;
   room: RoomState;
   me: number;
   alerts: { id: number; kind: string; at: number }[];

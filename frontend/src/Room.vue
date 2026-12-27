@@ -3,13 +3,24 @@ import { computed, ref, onMounted, onUnmounted } from "vue";
 import { api, useHome } from "./store";
 import { poster } from "./export";
 import { dayOf } from "./date";
+import RoomLife from "./RoomLife.vue";
 import Board from "./Board.vue";
 import autumn from "./art/rooms/autumn.jpg";
 import night from "./art/rooms/night.jpg";
 import rain from "./art/rooms/rain.jpg";
 import snow from "./art/rooms/snow.jpg";
-const props = defineProps<{ initial: number; hug: boolean }>();
-defineEmits<{ exit: []; tap: [id: number]; mail: []; book: [] }>();
+const props = defineProps<{
+  initial: number;
+  hug: boolean;
+  editing: boolean;
+}>();
+defineEmits<{
+  life: [section: string, spot?: string];
+  exit: [];
+  tap: [id: number];
+  mail: [];
+  book: [];
+}>();
 const home = useHome(),
   s = computed(() => home.state!),
   room = computed(() => s.value.room);
@@ -232,6 +243,11 @@ onUnmounted(() => clearInterval(timer));
         />
       </div>
       <div class="glow"></div>
+      <RoomLife
+        v-if="s.life"
+        :editing="editing"
+        @open="(section, spot) => $emit('life', section, spot)"
+      />
       <button
         class="hit exit"
         aria-label="出门"

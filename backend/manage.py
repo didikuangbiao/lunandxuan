@@ -83,6 +83,15 @@ def export(target):
             "frames",
             "drawings",
             "strokes",
+            "bedtime",
+            "nights",
+            "comforts",
+            "pulses",
+            "wishes",
+            "cottage",
+            "decorations",
+            "care",
+            "flowers",
         ]:
             out.writestr(
                 table + ".json",
@@ -91,6 +100,16 @@ def export(target):
                     ensure_ascii=False,
                 ),
             )
+        keepsakes = []
+        for row in db.execute("SELECT * FROM keepsakes"):
+            record = dict(row)
+            media = record.pop("media")
+            if media:
+                ext = record["mime"].split("/")[-1]
+                record["file"] = f"keepsakes/{row['id']}.{ext}"
+                out.writestr(record["file"], media)
+            keepsakes.append(record)
+        out.writestr("keepsakes.json", json.dumps(keepsakes, ensure_ascii=False))
         entries = []
         for row in db.execute("SELECT * FROM diaries"):
             record = dict(row)

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Literal
 
 import accounts
+import companions
 import migrate
 import push
 import studio
@@ -138,7 +139,9 @@ def auth(request: Request):
         ).fetchone()
         check(row, "请使用有效邀请链接进入", 401)
         request.state.device = row["id"]
-        if request.method != "GET" or now() - row["active"] > 60:
+        if (
+            request.method != "GET" and request.url.path != "/api/visit"
+        ) or now() - row["active"] > 60:
             if request.method == "GET":
                 db.commit()
                 db.execute("BEGIN IMMEDIATE")
@@ -257,6 +260,7 @@ def snapshot(db, u):
             r[0] for r in db.execute("SELECT item FROM favorites WHERE uid=?", (u,))
         ],
         "categories": list(bank),
+        "life": companions.snapshot(db, u, datetime.fromtimestamp(stamp, zone)),
         "room": studio.snapshot(db, datetime.fromtimestamp(stamp, zone)),
     }
 
@@ -533,6 +537,7 @@ def favorite(item: str, active: bool, user=AUTH):
         db.execute("DELETE FROM favorites WHERE uid=? AND item=?", (u, item))
         return
     sql = {
+        "v": "SELECT 1 FROM keepsakes WHERE kind='voice' AND id=?",
         "a": "SELECT 1 FROM drawings WHERE id=? AND status='done'",
         "d": "SELECT 1 FROM diaries WHERE day=?",
         "q": 'SELECT 1 FROM questions WHERE id=? AND status="done"',
@@ -551,3 +556,4 @@ def favorite(item: str, active: bool, user=AUTH):
 studio.register(app, AUTH, lambda: now(), zone)
 
 accounts.register(app, AUTH, connect, lambda: now())
+companions.register(app, AUTH, lambda: now(), zone, clean_photo)

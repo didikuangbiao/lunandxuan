@@ -35,6 +35,7 @@ if "--browser" in sys.argv:
             raise TimeoutError()
         run("node", "tests/flow.mjs", cwd=root / "frontend")
         run("node", "tests/room.mjs", cwd=root / "frontend")
+        run("node", "tests/companions.mjs", cwd=root / "frontend")
         run("node", "tests/accounts.mjs", cwd=root / "frontend")
     finally:
         server.terminate()
