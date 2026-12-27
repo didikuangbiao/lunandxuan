@@ -30,6 +30,10 @@ const sections = {
   diary: "双人日记",
   drawing: "小屋",
   art: "小屋",
+  hug: "今天",
+  hug_seen: "今天",
+  pat: "今天",
+  kiss: "今天",
 };
 self.addEventListener("push", (event) => {
   let data;
@@ -59,7 +63,15 @@ self.addEventListener("push", (event) => {
                       ? "轮到你接着画啦"
                       : data?.kind === "art"
                         ? "你们的画完成啦"
-                        : "有新消息，打开看看吧",
+                        : data?.kind === "hug_seen"
+                          ? "你的抱抱被收下啦"
+                          : data?.kind === "hug"
+                            ? "收到一个抱抱"
+                            : data?.kind === "pat"
+                              ? "被摸摸头啦"
+                              : data?.kind === "kiss"
+                                ? "收到一个亲亲"
+                            : "有新消息，打开看看吧",
         icon: "/192.png",
         tag: Number.isSafeInteger(data?.id) ? "day-" + data.id : undefined,
         data: { section },

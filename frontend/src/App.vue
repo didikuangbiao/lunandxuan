@@ -5,6 +5,7 @@ import SignIn from "./SignIn.vue";
 import PushSettings from "./PushSettings.vue";
 import Sketch from "./Sketch.vue";
 import Companions from "./Companions.vue";
+import CharacterPreview from "./CharacterPreview.vue";
 const companions = ref<InstanceType<typeof Companions>>();
 const editing = ref(false),
   meeting = ref(false);
@@ -320,11 +321,31 @@ function animate() {
   hugging.value = true;
   window.setTimeout(() => (hugging.value = false), 2000);
 }
+const react = ref<{ uid: number; pose: string; selfPose?: string; at: number } | null>(null);
+function doReact(uid: number, pose: string, selfPose?: string) {
+  react.value = { uid, pose, selfPose, at: Date.now() };
+  window.setTimeout(() => (react.value = null), 2200);
+}
 async function tap(id: number) {
-  if (id === s.value.me) return show("心情天气");
-  if (!hugging.value && (await home.send("hug"))) {
-    animate();
-    home.toast("抱抱已送给" + name(id));
+  if (id === s.value.me)
+    return window.setTimeout(() => show("心情天气"), 650);
+  show("互动");
+}
+async function interact(kind: string) {
+  const other = 3 - s.value.me;
+  close();
+  if (kind === "hug") {
+    if (!hugging.value && (await home.send("hug"))) {
+      animate();
+      home.toast("抱抱已送给" + name(other));
+    }
+    return;
+  }
+  if (await home.send("interact", { kind })) {
+    doReact(other, kind === "kiss" ? "happy" : "pat", kind === "kiss" ? "kiss" : "wave");
+    home.toast(
+      (kind === "pat" ? "摸了摸" : "亲了") + name(other) + "一下",
+    );
   }
 }
 async function exportCard() {
@@ -372,6 +393,9 @@ const alertNames: Record<string, string> = {
   art: "画作完成啦",
   diary: "日记更新了",
   hug: "收到一个抱抱",
+  hug_seen: "抱抱被收下啦",
+  pat: "被摸摸头啦",
+  kiss: "收到一个亲亲",
   card: "收到和好卡",
   reply: "和好卡有回复",
   mood: "心情更新了",
@@ -527,6 +551,7 @@ onUnmounted(() => {
             :mail="!!(pending.length + unread.length)"
             :names="names"
             :me="s.me"
+            :react="react"
             @tap="tap"
           />
           <button class="meet" @click="show('设置')">
@@ -587,14 +612,10 @@ onUnmounted(() => {
                 entry(u.id)?.body
               }}</template>
               <template v-else-if="s.me === u.id"
-                ><img
-                  class="prop"
-                  src="./art/camera.png"
-                  alt=""
-                />留下今天</template
+                ><Sketch class="prop-icon" name="相机" />留下今天</template
               >
               <template v-else
-                ><img class="prop" src="./art/gold.png" alt="" />等{{
+                ><Sketch class="prop-icon" name="爱心轮廓" />等{{
                   u.name
                 }}来</template
               >
@@ -836,12 +857,21 @@ onUnmounted(() => {
                   保存日期
                 </button>
                 <PushSettings />
+                <CharacterPreview />
                 <p>
                   点击自己的小动物设置心情，点击对方送出抱抱。所有日期按北京时间计算。
                 </p>
                 <button class="link" @click="logout">
                   退出{{ name(s.me) }}的账号
                 </button>
+              </template>
+              <template v-if="panel === '互动'">
+                <p>想对{{ name(3 - s.me) }}做什么？</p>
+                <div class="choices">
+                  <button @click="interact('hug')">抱抱</button>
+                  <button @click="interact('pat')">摸摸头</button>
+                  <button @click="interact('kiss')">亲亲</button>
+                </div>
               </template>
               <template v-if="panel === '心情天气'">
                 <div class="choices">

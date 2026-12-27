@@ -30,7 +30,7 @@ export type State = {
   now: number;
   today: string;
   couple: { start: string | null; meet: string | null };
-  users: { id: number; name: string }[];
+  users: { id: number; name: string; animal?: string }[];
   diaries: Diary[];
   moods: Mood[];
   questions: Question[];
@@ -81,8 +81,38 @@ export const useHome = defineStore("home", () => {
     try {
       const data = await api("state");
       if (id === revision) {
+        const before = state.value;
         state.value = data;
         error.value = "";
+        if (
+          before &&
+          data.alerts?.some(
+            (a: { id: number; kind: string }) =>
+              a.kind === "hug_seen" &&
+              !before.alerts?.some((old) => old.id === a.id),
+          )
+        ) {
+          const other = data.users?.find(
+            (user: { id: number }) => user.id !== data.me,
+          );
+          toast((other?.name || "对方") + "收下你的抱抱啦");
+        }
+        const fresh = before
+          ? data.alerts?.find(
+              (a: { id: number; kind: string }) =>
+                ["pat", "kiss"].includes(a.kind) &&
+                !before.alerts?.some((old) => old.id === a.id),
+            )
+          : undefined;
+        if (fresh) {
+          const other = data.users?.find(
+            (user: { id: number }) => user.id !== data.me,
+          );
+          toast(
+            (other?.name || "对方") +
+              (fresh.kind === "pat" ? "摸了摸你的头" : "亲了你一下"),
+          );
+        }
       }
     } catch (e: any) {
       if (id !== revision) return;
@@ -125,3 +155,14 @@ export type RoomState = {
   frames: { slot: number; item: string | null; version: number }[];
   drawings: Drawing[];
 };
+
+export function fixDuration(e: Event) {
+  const a = e.target as HTMLAudioElement;
+  if (a.duration === Infinity) {
+    a.currentTime = 1e7;
+    a.ontimeupdate = () => {
+      a.ontimeupdate = null;
+      a.currentTime = 0;
+    };
+  }
+}

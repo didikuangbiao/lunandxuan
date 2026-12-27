@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onUnmounted, ref } from "vue";
-import { useHome } from "./store";
+import { fixDuration, useHome } from "./store";
 const file = defineModel<File>();
 const home = useHome(),
   url = ref(""),
@@ -63,5 +63,15 @@ onUnmounted(() => {
       recording ? "● 停止录音" : url ? "重新录音" : "录一段声音 · 最长 60 秒"
     }}
   </button>
-  <audio v-if="url && !recording" :src="url" controls style="width: 100%" />
+  <template v-if="url && !recording">
+    <p class="preview-label">录好了，先听听看</p>
+    <audio
+      :src="url"
+      controls
+      playsinline
+      preload="metadata"
+      style="width: 100%"
+      @loadedmetadata="fixDuration"
+    />
+  </template>
 </template>

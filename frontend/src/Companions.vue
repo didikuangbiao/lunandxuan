@@ -231,7 +231,7 @@ defineExpose({ open });
           :outfit="life.outfit"
           :action="action"
         />
-        <button v-if="!life.born" @click="care('领养')">接小猫回家</button>
+        <button v-if="!life.born" @click="care('领养')">接小熊回家</button>
         <template v-else>
           <h3>{{ catStage }} · 来家第 {{ age + 1 }} 天</h3>
           <p>{{ night ? "呼噜呼噜，睡着了…" : "今天也要一起玩呀" }}</p>

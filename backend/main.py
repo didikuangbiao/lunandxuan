@@ -275,6 +275,19 @@ class Dates(BaseModel):
     meet: date | None = None
 
 
+class CharacterChoice(BaseModel):
+    animal: str
+
+
+@app.put("/api/character")
+def character(data: CharacterChoice, user=AUTH):
+    check(
+        data.animal in ("bear", "bunny", "cat", "fox", "penguin"),
+        "没有这个角色",
+    )
+    user[0].execute("UPDATE users SET animal=? WHERE id=?", (data.animal, user[1]))
+
+
 @app.put("/api/dates")
 def settings(data: Dates, user=AUTH):
     check(not data.start or data.start <= today(), "相爱日期不能在未来")
@@ -469,6 +482,24 @@ def hug(user=AUTH):
     )
 
 
+class Interact(BaseModel):
+    kind: str
+
+
+@app.post("/api/interact")
+def interact(data: Interact, user=AUTH):
+    check(data.kind in ("pat", "kiss"), "没有这个互动")
+    db, u = user
+    db.execute("INSERT INTO interactions(uid,status) VALUES(?,?)", (u, data.kind))
+    push.enqueue(
+        db,
+        u,
+        data.kind,
+        now(),
+        "e" + str(db.execute("SELECT last_insert_rowid()").fetchone()[0]),
+    )
+
+
 @app.post("/api/cards")
 def card(data: Text, user=AUTH):
     db, u = user
@@ -499,13 +530,17 @@ def respond(key: int, data: Action, user=AUTH):
     db, u = user
     db.execute("DELETE FROM alerts WHERE uid=? AND item=?", (u, "e" + str(key)))
     if data.action == "seen":
-        check(
-            db.execute(
-                """UPDATE interactions SET seen=1 WHERE id=? AND status!='pending'
-           AND ((status='hug' AND uid!=?) OR (status!='hug' AND uid=?))""",
-                (key, u, u),
-            ).rowcount
-        )
+        row = db.execute(
+            """SELECT uid,status,seen FROM interactions WHERE id=?
+            AND status!='pending'
+            AND ((status='hug' AND uid!=?) OR (status!='hug' AND uid=?))""",
+            (key, u, u),
+        ).fetchone()
+        check(row)
+        if not row[2]:
+            db.execute("UPDATE interactions SET seen=1 WHERE id=?", (key,))
+            if row[1] == "hug":
+                push.notify(db, row[0], "hug_seen", now(), "h" + str(key))
         return
     stamp = now()
     check(data.action != "reply" or data.body.strip(), "请写下回复")

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { useHome } from "./store";
+import { fixDuration, useHome } from "./store";
 import { display, dayOf } from "./date";
 import Recorder from "./Recorder.vue";
 import type { Keepsake } from "./life";
@@ -112,7 +112,7 @@ function open(k: Keepsake) {
       <audio
         v-if="k.mime?.startsWith('audio')"
         controls
-        preload="none"
+        preload="metadata" playsinline @loadedmetadata="fixDuration"
         :src="'/api/keepsakes/' + k.id"
         @ended="open(k)"
       />

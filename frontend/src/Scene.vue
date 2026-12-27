@@ -1,15 +1,37 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import Sketch from "./Sketch.vue";
-import type { Mood } from "./store";
-defineProps<{
+import Character from "./Character.vue";
+import { characterFor, type Pose } from "./characters";
+import { useHome, type Mood } from "./store";
+const home = useHome();
+const props = defineProps<{
   moods: Mood[];
   hug: boolean;
   mail: boolean;
   names: string[];
   me: number;
   passive?: boolean;
+  react?: { uid: number; pose: string; selfPose?: string; at: number } | null;
 }>();
 defineEmits<{ tap: [id: number] }>();
+const waveAt = ref(0);
+const moodPose = (id: number): Pose => {
+  const w = props.moods.find((m) => m.uid === id)?.weather;
+  return (["happy", "idle", "sad", "sad", "sad", "happy", "kiss"][
+    w ?? 1
+  ] || "idle") as Pose;
+};
+const poseFor = (id: number): Pose => {
+  if (props.react && props.react.uid === id) return props.react.pose as Pose;
+  if (props.react && id === props.me && props.react.selfPose)
+    return props.react.selfPose as Pose;
+  if (id === props.me && Date.now() - waveAt.value < 1500) return "wave";
+  return moodPose(id);
+};
+function onTap(id: number) {
+  if (id === props.me) waveAt.value = Date.now();
+}
 </script>
 <template>
   <div class="scene" :class="{ hug }">
@@ -20,22 +42,15 @@ defineEmits<{ tap: [id: number] }>();
       :class="id === 1 ? 'bear' : 'bunny'"
       :data-weather="moods.find((m) => m.uid === id)?.weather"
       :disabled="!me || passive"
-      @click="$emit('tap', id)"
+      @click="onTap(id); $emit('tap', id)"
       :aria-label="id === me ? '设置心情' : '抱抱对方'"
     >
       <span class="actor" aria-hidden="true">
-        <template v-if="id === 1">
-          <img class="body" src="./art/bear-body.png" alt="" />
-          <img class="face" src="./art/bear-head.png" alt="" />
-          <img class="arm" src="./art/flower.png" alt="" />
-        </template>
-        <template v-else>
-          <img class="body" src="./art/bunny-body.png" alt="" />
-          <span class="head">
-            <img class="face" src="./art/bunny-head.png" alt="" />
-            <img class="ears" src="./art/ears.png" alt="" />
-          </span>
-        </template>
+        <Character
+          :character="characterFor(id, home.state?.users.find((u) => u.id === id)?.animal)"
+          :pose="poseFor(id)"
+          :flip="id === 2"
+        />
       </span>
       <span class="tag"
         ><template v-for="m in moods" :key="m.uid"
@@ -44,12 +59,15 @@ defineEmits<{ tap: [id: number] }>();
         {{ names[id - 1] }}{{ id === me ? " · 我" : "" }}</span
       >
     </button>
-    <img
-      v-show="hug"
-      class="embrace"
-      src="./art/hug.png"
-      alt="小熊和小兔抱在一起"
-    />
+
+    <Transition name="embrace-fade">
+      <img
+        v-if="hug"
+        class="embrace"
+        src="./art/embrace.png"
+        alt="小熊和小兔抱在一起"
+      />
+    </Transition>
     <img
       v-if="mail && !hug"
       class="letter"
@@ -92,9 +110,11 @@ defineEmits<{ tap: [id: number] }>();
   right: 0;
 }
 .actor {
-  inset: 0;
-  transform-origin: 50% 77%;
-  animation: breathe 4.5s ease-in-out infinite;
+  width: 58%;
+  left: 21%;
+  bottom: 13%;
+  z-index: 2;
+  display: block;
 }
 .bunny .actor {
   animation-delay: -1.6s;
@@ -171,15 +191,24 @@ defineEmits<{ tap: [id: number] }>();
   left: 36%;
   transform: translateX(-50%) rotate(1deg);
 }
-.hug .actor {
-  visibility: hidden;
+.actor { transition: opacity 0.45s ease, transform 0.45s ease; }
+.hug .actor { opacity: 0; pointer-events: none; }
+.embrace-fade-enter-active, .embrace-fade-leave-active {
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+.embrace-fade-enter-from, .embrace-fade-leave-to {
+  opacity: 0;
+  transform: translateY(3%) scale(0.94);
 }
 .scene .embrace {
-  width: 67%;
-  bottom: 9%;
-  left: 16.5%;
-  animation: snuggle 0.7s ease-out;
+  width: 56%;
+  left: 22%;
+  bottom: 10%;
+  z-index: 2;
+  animation: img-breathe 3.8s ease-in-out infinite alternate;
+  transform-origin: 50% 94%;
 }
+.actor { transition: transform 0.5s ease; }
 .scene .letter,
 .scene .heart {
   top: 7%;

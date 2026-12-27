@@ -33,6 +33,8 @@ const pictures: Record<string, string> = {
 };
 const cloud = "M6 16 C-1 15 1 8 6 9 C8 2 17 3 17 9 C24 8 24 16 18 16 Z";
 const lines: Record<string, string> = {
+  相机: "M3 8 Q3 6 6 6 L8 6 L10 3 L15 3 L17 6 L19 6 Q21 6 21 9 L21 18 Q21 20 18 20 L6 20 Q3 20 3 17 Z M12 9 Q15 9 15 12 Q15 15 12 15 Q9 15 9 12 Q9 9 12 9Z M18 9h1",
+  爱心轮廓: "M12 20 C6 16 3 12.5 3 9 Q3 5 6.5 5 Q10 5 12 8 Q14 5 17.5 5 Q21 5 21 9 C21 12.5 18 16 12 20Z",
   美术馆: "M3 5L21 4V20H3Z M4 17L10 10L14 14L17 11L21 16 M16 8h1",
   天气1: cloud + " M15 3 Q21 2 21 8 M21 3 L23 1",
   天气2: cloud,

@@ -172,6 +172,9 @@ main small {
 header .icon img,
 .meet img,
 .actions img,
+.moods img,
+.shot .prop,
+.empty img,
 main nav img {
   mix-blend-mode: multiply;
   filter: brightness(1.09);
@@ -244,6 +247,11 @@ main nav img {
   background-color: #ffd9cd;
 }
 .moods img,
+.shot .prop-icon {
+  width: 52px;
+  height: 52px;
+  color: #c85a32;
+}
 .shot .prop {
   width: 51px;
   height: 36px;
@@ -319,11 +327,15 @@ main nav img {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+.shot .prop-icon {
+  width: 52px;
+  height: 52px;
+  color: #c85a32;
+}
 .shot .prop {
   width: 60px;
   height: 41px;
   mix-blend-mode: multiply;
-  filter: brightness(1.36) contrast(1.6);
   mask-image: none;
 }
 .shot.written img {

@@ -149,6 +149,11 @@ class Home(unittest.TestCase):
             b.put("/api/events/1", json={"action": "seen"}).status_code, 200
         )
         self.assertEqual(self.state(b)["events"], [])
+        self.assertIn("hug_seen", [x["kind"] for x in self.state(a)["alerts"]])
+        b.put("/api/events/1", json={"action": "seen"})
+        self.assertEqual(
+            [x["kind"] for x in self.state(a)["alerts"]].count("hug_seen"), 1
+        )
 
     def test_skip_cannot_reveal(self):
         a, b = self.a, self.b
