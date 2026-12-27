@@ -372,6 +372,7 @@ const alertNames: Record<string, string> = {
   art: "画作完成啦",
   diary: "日记更新了",
   hug: "收到一个抱抱",
+  hug_seen: "抱抱被收下啦",
   card: "收到和好卡",
   reply: "和好卡有回复",
   mood: "心情更新了",

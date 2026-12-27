@@ -499,13 +499,17 @@ def respond(key: int, data: Action, user=AUTH):
     db, u = user
     db.execute("DELETE FROM alerts WHERE uid=? AND item=?", (u, "e" + str(key)))
     if data.action == "seen":
-        check(
-            db.execute(
-                """UPDATE interactions SET seen=1 WHERE id=? AND status!='pending'
-           AND ((status='hug' AND uid!=?) OR (status!='hug' AND uid=?))""",
-                (key, u, u),
-            ).rowcount
-        )
+        row = db.execute(
+            """SELECT uid,status,seen FROM interactions WHERE id=?
+            AND status!='pending'
+            AND ((status='hug' AND uid!=?) OR (status!='hug' AND uid=?))""",
+            (key, u, u),
+        ).fetchone()
+        check(row)
+        if not row[2]:
+            db.execute("UPDATE interactions SET seen=1 WHERE id=?", (key,))
+            if row[1] == "hug":
+                push.notify(db, row[0], "hug_seen", now(), "h" + str(key))
         return
     stamp = now()
     check(data.action != "reply" or data.body.strip(), "请写下回复")
