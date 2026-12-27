@@ -116,7 +116,7 @@ class Home(unittest.TestCase):
         a.delete(day)
         self.assertFalse(self.state(a)["diaries"])
 
-    def test_invite_and_session_replacement(self):
+    def test_invite_and_session_coexistence(self):
         a = self.a
         self.assertEqual(
             a.post("/api/login", json={"token": "invalid"}).status_code, 403
@@ -130,7 +130,7 @@ class Home(unittest.TestCase):
         self.assertEqual(
             other.post("/api/login", json={"token": main.invite(1)}).status_code, 200
         )
-        self.assertEqual(a.get("/api/state").status_code, 401)
+        self.assertEqual(a.get("/api/state").status_code, 200)
         self.assertEqual(other.post("/api/logout").status_code, 200)
         self.assertEqual(other.get("/api/state").status_code, 401)
 
@@ -170,3 +170,110 @@ class Home(unittest.TestCase):
             b.put("/api/questions/1", json={"body": "reply"}).status_code, 200
         )
         self.assertEqual(self.state(a)["questions"][0]["answers"][0]["body"], "reply")
+
+    def test_shared_weather(self):
+        from datetime import datetime
+
+        self.clock = int(datetime(2026, 1, 1, 1, tzinfo=main.zone).timestamp())
+
+        def room():
+            return self.state(self.b)["room"]
+
+        self.assertEqual(room()["scene"], "night")
+        self.a.put("/api/room/weather", json={"mode": "snow"})
+        self.clock += 29 * 3600 - 1
+        self.assertEqual(room()["scene"], "snow")
+        self.clock += 1
+        self.assertEqual(room()["mode"], "auto")
+        self.assertEqual(room()["scene"], "autumn")
+        self.clock += 12 * 3600
+        self.assertEqual(room()["scene"], "night")
+
+    def test_blind_strip_only(self):
+        path = "/api/drawings/1"
+        pic = path + "/picture"
+        a, b = self.a, self.b
+        a.post("/api/drawings", json={"title": "hello", "blind": True})
+        move = {
+            "action": "pass",
+            "rounds": 0,
+            "lines": [
+                {"color": "#ff0000", "width": 8, "points": [[10, 10], [20, 299]]}
+            ],
+        }
+        self.assertEqual(b.put(path, json=move).status_code, 403)
+        self.assertEqual(a.put(path, json=move).status_code, 200)
+        self.assertEqual(a.put(path, json=move).status_code, 409)
+        self.assertEqual(client().get(pic).status_code, 401)
+        self.assertEqual(a.get(pic).status_code, 403)
+        for suffix in ["?step=1", "?thumb=true"]:
+            self.assertEqual(b.get(pic + suffix).status_code, 403)
+        strip = Image.open(io.BytesIO(b.get(pic).content))
+        self.assertEqual(strip.size, (900, 20))
+        self.assertEqual(strip.getpixel((20, 19)), (255, 0, 0))
+        self.assertNotIn("ff0000", b.get("/api/state").text)
+        self.assertEqual(
+            a.put(
+                "/api/room/frames/1", json={"item": "art:1", "version": 0}
+            ).status_code,
+            400,
+        )
+        move["rounds"] = 1
+        self.assertEqual(
+            b.put(path, json={**move, "action": "finish"}).status_code, 400
+        )
+        self.assertEqual(b.put(path, json=move).status_code, 200)
+        move["rounds"] = 2
+        self.assertEqual(a.put(path, json=move).status_code, 200)
+        self.assertEqual(Image.open(io.BytesIO(b.get(pic).content)).size, (900, 900))
+        self.assertEqual(self.state(b)["room"]["drawings"][0]["status"], "done")
+
+    def test_gallery_and_frames(self):
+        a, b = self.a, self.b
+        a.post("/api/drawings", json={"title": "hello", "blind": False})
+        path = "/api/drawings/1"
+        lines = [{"color": "#ff0000", "width": 12, "points": [[12, 5]]}]
+
+        def play(c, n, action, strokes):
+            return c.put(
+                path, json={"rounds": n, "action": action, "lines": strokes}
+            ).status_code
+
+        self.assertEqual(play(a, 0, "pass", lines), 200)
+        self.assertEqual(play(b, 1, "finish", lines), 200)
+        self.assertEqual(play(a, 2, "continue", []), 200)
+        self.assertEqual(play(a, 2, "finish", lines), 200)
+        self.assertEqual(play(b, 3, "accept", []), 200)
+        self.assertEqual(play(b, 3, "pass", lines), 409)
+        self.assertEqual(a.get(path + "/picture?step=1").status_code, 200)
+        self.assertEqual(a.put("/api/favorites/a1?active=true").status_code, 200)
+        self.assertNotIn("a1", self.state(b)["favorites"])
+        url = "/api/room/frames/1"
+        self.assertEqual(
+            a.put(url, json={"version": 0, "item": "art:1"}).status_code, 200
+        )
+        self.assertEqual(b.put(url, json={"version": 0, "item": None}).status_code, 409)
+        self.assertEqual(self.state(b)["room"]["frames"][0]["item"], "art:1")
+        self.assertEqual(b.put(url, json={"version": 1, "item": None}).status_code, 200)
+        self.assertEqual(a.get(path + "/picture").status_code, 200)
+
+    def test_diary_frames(self):
+        day = str(main.today())
+        path = "/api/diaries/" + day
+        buf = io.BytesIO()
+        Image.new("RGB", (32, 32)).save(buf, "PNG")
+        self.a.put(path, files={"file": ("photo.png", buf.getvalue())})
+        photo = self.state(self.a)["diaries"][0]["photo"]
+        for slot, item in enumerate(["photo:" + photo, "day:" + day], 1):
+            self.assertEqual(
+                self.b.put(
+                    f"/api/room/frames/{slot}", json={"version": 0, "item": item}
+                ).status_code,
+                200,
+            )
+        self.a.put(path, data={"remove": "true", "body": "still here"})
+        frames = self.state(self.b)["room"]["frames"]
+        self.assertIsNone(frames[0]["item"])
+        self.assertEqual(frames[1]["item"], "day:" + day)
+        self.a.delete(path)
+        self.assertIsNone(self.state(self.b)["room"]["frames"][1]["item"])

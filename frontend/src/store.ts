@@ -23,7 +23,9 @@ export type Interaction = Note & {
   reply: string;
 };
 export type State = {
+  room: RoomState;
   me: number;
+  alerts: { id: number; kind: string; at: number }[];
   now: number;
   today: string;
   couple: { start: string | null; meet: string | null };
@@ -105,3 +107,20 @@ export const useHome = defineStore("home", () => {
   }
   return { state, ready, busy, notice, error, sync, toast, send };
 });
+
+export type Drawing = {
+  id: number;
+  title: string;
+  blind: number;
+  turn: number;
+  rounds: number;
+  status: "open" | "confirm" | "done";
+  created: number;
+  finished: number | null;
+};
+export type RoomState = {
+  mode: string;
+  scene: "autumn" | "rain" | "night" | "snow";
+  frames: { slot: number; item: string | null; version: number }[];
+  drawings: Drawing[];
+};

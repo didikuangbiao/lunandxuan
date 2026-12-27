@@ -44,9 +44,21 @@ async function open(uid, width, height) {
   );
   return p;
 }
+const categories = ["双人日记", "问答", "信件", "收藏"];
+async function capture(page, name) {
+  await page.screenshot({
+    path: "/tmp/story-" + name + ".png",
+    animations: "disabled",
+  });
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+}
 async function poster(p) {
   await click(p, "导出纪念卡");
-  const img = p.locator(".sheet img");
+  const img = p.getByRole("img", { name: "纪念卡预览", exact: true });
   await img.waitFor();
   assert(
     await img.evaluate(async (el) => {
@@ -54,21 +66,83 @@ async function poster(p) {
       return el.naturalWidth === 1440;
     }),
   );
+  await capture(p, "导出");
   await close(p);
 }
 try {
   const a = await open(1, 390, 844),
     b = await open(2, 360, 780);
-  await a.screenshot({ path: "/tmp/day-ui.png" });
+  for (const page of [a, b]) {
+    await page.screenshot({
+      path: page === a ? "/tmp/day-ui.png" : "/tmp/day-b.png",
+    });
+    await page
+      .locator(".actor img")
+      .evaluateAll((els) => Promise.all(els.map((img) => img.decode())));
+    for (const part of [".bear .face", ".arm", ".head", ".ears"]) {
+      assert(
+        await page
+          .locator(part)
+          .evaluate((el) =>
+            el
+              .getAnimations()
+              .some((animation) => animation.playState === "running"),
+          ),
+      );
+    }
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(
+      await page
+        .locator(".scene")
+        .evaluate((el) => el.getAnimations({ subtree: true }).length),
+      0,
+    );
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    assert(
+      await page
+        .locator(".actions")
+        .evaluate(
+          (el) =>
+            el.getBoundingClientRect().bottom <=
+            document.querySelector("nav").getBoundingClientRect().top,
+        ),
+    );
+  }
+  await a.locator(".scene").evaluate((el) =>
+    el.getAnimations({ subtree: true }).forEach((animation) => {
+      animation.pause();
+      animation.currentTime = 3400;
+    }),
+  );
+  await a.screenshot({ path: "/tmp/day-flower.png" });
+  await click(a, "回忆");
+  await capture(a, "empty-calendar");
+  for (const tab of categories) {
+    await click(a, tab);
+    await a.locator(".empty").waitFor();
+    await capture(a, "empty-" + tab);
+  }
+  await click(a, "今天");
+  await click(a, "抱抱对方");
+  await a.locator(".hero .embrace").waitFor();
+  await sync(b);
+  await click(b, "收到一个抱抱");
+  await b.locator(".sheet .embrace").waitFor();
+  await b
+    .locator(".sheet .scene")
+    .screenshot({ path: "/tmp/day-hug.png", animations: "disabled" });
+  await click(b, "收下");
+  await b.locator(".sheet").waitFor({ state: "hidden" });
   await a.getByText("留下今天").click();
   await a.locator("input[type=file]").setInputFiles("public/192.png");
   await type(a, "阳光正好");
   await click(a, "保存这一天");
-  await a.locator(".shot img").waitFor();
+  await a.locator(".shot.written img").waitFor();
   await sync(b);
-  await b.locator(".shot img").click();
+  await b.locator(".shot.written img").click();
   await poster(b);
   await click(a, "问一问");
+  await capture(a, "提问");
   await click(a, "默契问答");
   await click(a, "随机抽题");
   await a.waitForFunction(
@@ -91,6 +165,7 @@ try {
   await poster(b);
   await click(a, "写封信");
   await type(a, "未来的你");
+  await capture(a, "写信");
   await click(a, "预览信件");
   await click(a, "封存这封信");
   await a
@@ -100,18 +175,23 @@ try {
   await a.locator(".sheet .link").click();
   await click(a, "撤回这封信");
   await click(a, "和好卡");
+  await capture(a, "和好");
   await click(a, "送出和好卡");
   await a.getByText("等待对方回应").waitFor();
   await sync(b);
   await click(b, "收到一张和好卡");
   await click(b, "好啦，抱抱我");
   await click(b, "设置心情");
+  await capture(b, "心情");
   await b.locator(".choices button").first().click();
   await click(b, "更新心情");
   await click(b, "回忆");
   await b.locator(".calendar").waitFor();
   await click(b, "去年的今天");
   await click(b, "补记一天");
+  await capture(b, "补记");
+  assert.equal(await b.locator(".upload input").isVisible(), false);
+  assert(await b.locator(".upload").evaluate((el) => el.offsetHeight <= 65));
   await type(b, "好久以前");
   await click(b, "保存这一天");
   await b.getByText("好久以前").waitFor();
@@ -142,12 +222,63 @@ try {
   await poster(b);
   await sync(b);
   assert.equal(await b.getByText("有一封信等你拆开").count(), 0);
+  await click(b, "回忆");
+  for (const tab of categories) {
+    await click(b, tab);
+    const card = b.locator(".timeline button").first();
+    await card.waitFor();
+    await capture(b, tab);
+    await card.click();
+    await b.locator(".sheet").waitFor();
+    await capture(b, tab + "详情");
+    await close(b);
+  }
+  await click(b, "日历");
+  await click(b, "上个月");
+  await click(b, "下个月");
+  await click(b, "回到今天");
+  await click(b, "今天");
   await click(b, "设置");
+  const toggle = b.getByRole("switch", { name: "手机提醒" });
+  await b.getByText("此环境暂未启用手机推送，站内提醒照常显示。").waitFor();
+  assert(await toggle.isDisabled());
+  assert.equal(await toggle.getAttribute("aria-checked"), "false");
+  await capture(b, "设置");
+  // Simulate a server subscription whose browser record is missing.
+  const methods = [];
+  await b.route("**/api/push", route => {
+    methods.push(route.request().method());
+    return route.fulfill({ json: { publicKey: "AA", subscribed: true } });
+  });
+  await b.evaluate(() => {
+    Object.defineProperty(window, "Notification", { value: {
+      permission: "granted", requestPermission: async () => "granted"
+    }});
+    const sub = { toJSON: () => ({}), unsubscribe: async () => true };
+    navigator.serviceWorker.getRegistration = async () => ({
+      active: true, pushManager: {
+        getSubscription: async () => null, subscribe: async () => sub
+      }
+    });
+  });
+  await click(b, "重新检查");
+  await b.getByText("重新开启", { exact: true }).waitFor();
+  assert.deepEqual(methods, ["GET"]);
+  await toggle.click();
+  await b.getByText("已开启", { exact: true }).waitFor();
+  await toggle.click();
+  await b.getByText("已关闭，站内提醒保留。").waitFor();
+  assert.deepEqual(methods, ["GET", "PUT", "DELETE"]);
+  await b.unroute("**/api/push");
   await b.locator("input[type=date]").first().fill("2024-02-29");
   await click(b, "保存日期");
   await b.getByText(/我们已经相爱/).waitFor();
   await sync(a);
   await a.getByText(/我们已经相爱/).waitFor();
+  await b.goto(url + "/?notice=" + encodeURIComponent("信件"));
+  await b.getByRole("button", { name: "信件", pressed: true }).waitFor();
+  await b.locator(".timeline button").first().click();
+  await b.getByText("明信片").waitFor();
   assert.deepEqual(errors, []);
   console.log("Two mobile sessions passed");
 } finally {

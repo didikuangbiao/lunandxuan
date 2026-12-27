@@ -12,7 +12,8 @@ def run(*args, cwd=root):
     subprocess.run(args, cwd=cwd, check=True)
 
 
-run(sys.executable, "-m", "unittest", "discover", "-s", "backend", "-v")
+if "--frontend-only" not in sys.argv:
+    run(sys.executable, "-m", "unittest", "discover", "-s", "backend", "-v")
 for cmd in ["test", "build"]:
     run("pnpm", "run", cmd, cwd=root / "frontend")
 if "--browser" in sys.argv:
@@ -33,6 +34,8 @@ if "--browser" in sys.argv:
         else:
             raise TimeoutError()
         run("node", "tests/flow.mjs", cwd=root / "frontend")
+        run("node", "tests/room.mjs", cwd=root / "frontend")
+        run("node", "tests/accounts.mjs", cwd=root / "frontend")
     finally:
         server.terminate()
         server.wait()

@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       lucide-vue-next:
         specifier: ^0.525.0
         version: 0.525.0(vue@3.5.47(typescript@5.8.3))
@@ -473,6 +476,9 @@ packages:
 
   hookable@5.5.3:
     resolution: {integrity: sha512-Yc+BQe8SvoXH1643Qez1zqLRmbA5rCL+sSmk6TVos0LWVfNIB7PGncdlId77WzLGSIB5KaWgTaNTs2lNVEI6VQ==}
+
+  jsqr@1.4.0:
+    resolution: {integrity: sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==}
 
   lucide-vue-next@0.525.0:
     resolution: {integrity: sha512-Xf8+x8B2DrnGDV/rxylS+KBp2FIe6ljwDn2JsGTZZvXIfhmm/q+nv8RuGO1OyoMjOVkkz7CqtUqJfwtFPRbB2w==}
@@ -972,6 +978,8 @@ snapshots:
     optional: true
 
   hookable@5.5.3: {}
+
+  jsqr@1.4.0: {}
 
   lucide-vue-next@0.525.0(vue@3.5.47(typescript@5.8.3)):
     dependencies:

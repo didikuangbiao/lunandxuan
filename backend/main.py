@@ -1,3 +1,4 @@
+import asyncio
 import functools
 import hashlib
 import io
@@ -8,11 +9,15 @@ import random
 import secrets
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import asynccontextmanager, closing, suppress
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
+import accounts
+import migrate
+import push
+import studio
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
@@ -25,7 +30,25 @@ root = Path(__file__).parent
 dbfile = Path(os.getenv("DATA_DIR", root / "data")) / "home.sqlite"
 bank = json.loads((root / "questions.json").read_text())
 zone = timezone(timedelta(hours=8))
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    send = push.configured()
+    app.state.push = send
+    task = asyncio.create_task(push.worker(connect, now, send)) if send else None
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.state.push = None
+app.state.preview_public = None
 
 
 def now():
@@ -49,7 +72,7 @@ def connect():
 def init():
     dbfile.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect()) as db:
-        db.executescript((root / "schema.sql").read_text())
+        migrate.initialize(db)
 
 
 init()
@@ -58,6 +81,10 @@ init()
 def invite(uid):
     token = secrets.token_urlsafe(32)
     with closing(connect()) as db, db:
+        check(
+            not db.execute("SELECT 1 FROM accounts WHERE uid=?", (uid,)).fetchone(),
+            "已绑定账号请使用 recover",
+        )
         db.execute(
             "REPLACE INTO invites VALUES(?,?,?)", (digest(token), uid, now() + 86400)
         )
@@ -74,19 +101,55 @@ async def privacy(request: Request, call_next):
     if request.method not in ("GET", "HEAD") and request.headers.get("x-home") != "1":
         return JSONResponse({"detail": "请求无效"}, 403)
     result = await call_next(request)
+    if result.status_code == 422 and request.url.path.startswith(
+        ("/api/account", "/api/login")
+    ):
+        result = JSONResponse({"detail": "请检查输入格式"}, 422)
     result.headers["Cache-Control"] = "private, no-store"
     result.headers["X-Content-Type-Options"] = "nosniff"
     return result
+
+
+def limit(request: Request):
+    path = request.url.path.rstrip("/")
+    if request.method != "POST" or not (
+        path.startswith("/api/account/") or path == "/api/login"
+    ):
+        return
+    action = path.split("/")[-1]
+    if action in ("read", "cancel", "exchange"):
+        return
+    ip = request.headers.get("x-real-ip") if os.getenv("LOCAL_HTTP") != "1" else None
+    ip = ip or (request.client.host if request.client else "local")
+    with closing(connect()) as db, db:
+        accounts.throttle(db, ip + "|" + action, now(), 4 if action == "assist" else 12)
+        accounts.throttle(db, "global|" + action, now(), 40)
+
+
+app.router.dependencies.append(Depends(limit))
 
 
 def auth(request: Request):
     with closing(connect()) as db, db:
         db.execute("BEGIN" if request.method == "GET" else "BEGIN IMMEDIATE")
         row = db.execute(
-            "SELECT uid FROM sessions WHERE hash=? AND expires>?",
+            "SELECT uid,id,active FROM sessions WHERE hash=? AND expires>?",
             (digest(request.cookies.get("home", "")), now()),
         ).fetchone()
         check(row, "请使用有效邀请链接进入", 401)
+        request.state.device = row["id"]
+        if request.method != "GET" or now() - row["active"] > 60:
+            if request.method == "GET":
+                db.commit()
+                db.execute("BEGIN IMMEDIATE")
+            check(
+                db.execute(
+                    "UPDATE sessions SET active=? WHERE id=? AND expires>?",
+                    (now(), row["id"], now()),
+                ).rowcount,
+                "请重新登录",
+                401,
+            )
         yield db, row[0]
 
 
@@ -98,33 +161,58 @@ class Login(BaseModel):
 
 
 @app.post("/api/login")
-def login(data: Login, response: Response):
+def login(data: Login, response: Response, request: Request):
     with closing(connect()) as db, db:
         row = db.execute(
             "DELETE FROM invites WHERE hash=? AND expires>? RETURNING uid",
             (digest(data.token), now()),
         ).fetchone()
-        check(row, "邀请已使用或已过期", 403)
-        token = secrets.token_urlsafe(32)
-        age = 180 * 86400
-        db.execute(
-            "REPLACE INTO sessions VALUES(?,?,?)", (digest(token), row[0], now() + age)
+        check(
+            row
+            and not db.execute(
+                "SELECT 1 FROM accounts WHERE uid=?", (row[0],)
+            ).fetchone(),
+            "邀请已使用或已过期",
+            403,
         )
-        response.set_cookie(
-            "home",
-            token,
-            max_age=age,
-            httponly=True,
-            secure=os.getenv("LOCAL_HTTP") != "1",
-            samesite="lax",
-        )
+        accounts.issue(db, row[0], request, response, now())
 
 
 @app.post("/api/logout")
-def logout(response: Response, user=AUTH):
-    db, u = user
-    db.execute("DELETE FROM sessions WHERE uid=?", (u,))
+def logout(request: Request, response: Response, user=AUTH):
+    db, _u = user
+    db.execute("DELETE FROM sessions WHERE id=?", (request.state.device,))
     response.delete_cookie("home")
+
+
+@app.get("/api/push")
+def push_status(request: Request, user=AUTH):
+    db, _uid = user
+    active = db.execute(
+        "SELECT endpoint FROM push_subscriptions WHERE device=?",
+        (request.state.device,),
+    ).fetchone()
+    return {
+        "subscribed": bool(active),
+        "endpointHash": digest(active[0]) if active else None,
+        "publicKey": app.state.push.public
+        if app.state.push
+        else app.state.preview_public,
+        "subscriptionOnly": bool(app.state.preview_public),
+    }
+
+
+@app.put("/api/push")
+def register_push(request: Request, data: push.Subscription, user=AUTH):
+    check(app.state.push is not None or app.state.preview_public, "手机推送未启用", 503)
+    check(push.ENDPOINT.fullmatch(data.endpoint), "暂不支持这个推送服务")
+    push.subscribe(*user, data, now(), request.state.device)
+
+
+@app.delete("/api/push")
+def disable_push(request: Request, user=AUTH):
+    db, _uid = user
+    db.execute("DELETE FROM push_subscriptions WHERE device=?", (request.state.device,))
 
 
 def snapshot(db, u):
@@ -149,7 +237,10 @@ def snapshot(db, u):
         "now": stamp,
         "today": today(),
         "couple": rows("SELECT * FROM couples")[0],
-        "users": rows("SELECT * FROM users ORDER BY id"),
+        "users": rows("SELECT id,name,animal FROM users ORDER BY id"),
+        "alerts": rows(
+            "SELECT id,kind,at FROM alerts WHERE uid=? ORDER BY id DESC LIMIT 100", u
+        ),
         "diaries": rows("SELECT uid,day,body,photo FROM diaries"),
         "moods": rows("SELECT * FROM moods"),
         "questions": questions,
@@ -166,6 +257,7 @@ def snapshot(db, u):
             r[0] for r in db.execute("SELECT item FROM favorites WHERE uid=?", (u,))
         ],
         "categories": list(bank),
+        "room": studio.snapshot(db, datetime.fromtimestamp(stamp, zone)),
     }
 
 
@@ -228,13 +320,26 @@ def diary(
     db.execute(
         "REPLACE INTO diaries VALUES(?,?,?,?,?)", (u, day, body.strip(), key, image)
     )
+    if old and old[0] and old[0] != key:
+        clear_frame(db, "photo:" + old[0])
+    push.enqueue(db, u, "diary", now())
+
+
+def clear_frame(db, item):
+    db.execute("UPDATE frames SET item=NULL, version=version+1 WHERE item=?", (item,))
 
 
 @app.delete("/api/diaries/{day}")
 def erase(day: date, user=AUTH):
     db, u = user
+    old = db.execute(
+        "SELECT photo FROM diaries WHERE uid=? AND day=?", (u, day)
+    ).fetchone()
+    if old and old[0]:
+        clear_frame(db, "photo:" + old[0])
     db.execute("DELETE FROM diaries WHERE uid=? AND day=?", (u, day))
     if not db.execute("SELECT 1 FROM diaries WHERE day=?", (day,)).fetchone():
+        clear_frame(db, "day:" + str(day))
         db.execute("DELETE FROM favorites WHERE item=?", ("d" + str(day),))
 
 
@@ -249,6 +354,7 @@ def mood(data: Mood, user=AUTH):
     db.execute(
         "REPLACE INTO moods VALUES(?,?,?,?)", (u, today(), data.weather, data.body)
     )
+    push.enqueue(db, u, "mood", now())
 
 
 class Text(BaseModel):
@@ -279,6 +385,13 @@ def ask(data: Question, user=AUTH):
         "INSERT INTO questions(uid,day,body,blind) VALUES(?,?,?,?)",
         (u, today(), data.body, data.blind),
     )
+    push.enqueue(
+        db,
+        u,
+        "question",
+        now(),
+        "q" + str(db.execute("SELECT last_insert_rowid()").fetchone()[0]),
+    )
 
 
 @app.put("/api/questions/{key}")
@@ -287,6 +400,7 @@ def answer(key: int, data: Text | None = None, user=AUTH):
     q = db.execute("SELECT * FROM questions WHERE id=?", (key,)).fetchone()
     check(q and q["status"] == "open", "问题已关闭", 409)
     check(q["blind"] or q["uid"] != u, "只有对方能回答", 403)
+    db.execute("DELETE FROM alerts WHERE uid=? AND item=?", (u, "q" + str(key)))
     if not data:
         db.execute("UPDATE questions SET status='skip' WHERE id=?", (key,))
         return
@@ -296,6 +410,7 @@ def answer(key: int, data: Text | None = None, user=AUTH):
         == 1 + q["blind"]
     ):
         db.execute("UPDATE questions SET status='done' WHERE id=?", (key,))
+        push.enqueue(db, u, "answer", now())
 
 
 class Letter(BaseModel):
@@ -341,6 +456,13 @@ def read(key: int, user=AUTH):
 def hug(user=AUTH):
     db, u = user
     db.execute("INSERT INTO interactions(uid,status) VALUES(?,'hug')", (u,))
+    push.enqueue(
+        db,
+        u,
+        "hug",
+        now(),
+        "e" + str(db.execute("SELECT last_insert_rowid()").fetchone()[0]),
+    )
 
 
 @app.post("/api/cards")
@@ -354,6 +476,13 @@ def card(data: Text, user=AUTH):
         "已有一张待处理的卡",
         409,
     )
+    push.enqueue(
+        db,
+        u,
+        "card",
+        now(),
+        "e" + str(db.execute("SELECT last_insert_rowid()").fetchone()[0]),
+    )
 
 
 class Action(BaseModel):
@@ -364,6 +493,7 @@ class Action(BaseModel):
 @app.put("/api/events/{key}")
 def respond(key: int, data: Action, user=AUTH):
     db, u = user
+    db.execute("DELETE FROM alerts WHERE uid=? AND item=?", (u, "e" + str(key)))
     if data.action == "seen":
         check(
             db.execute(
@@ -392,6 +522,8 @@ def respond(key: int, data: Action, user=AUTH):
         "暂时不能回应",
         409,
     )
+    if status != "pending":
+        push.enqueue(db, u, "reply", now(), "e" + str(key))
 
 
 @app.put("/api/favorites/{item}")
@@ -401,6 +533,7 @@ def favorite(item: str, active: bool, user=AUTH):
         db.execute("DELETE FROM favorites WHERE uid=? AND item=?", (u, item))
         return
     sql = {
+        "a": "SELECT 1 FROM drawings WHERE id=? AND status='done'",
         "d": "SELECT 1 FROM diaries WHERE day=?",
         "q": 'SELECT 1 FROM questions WHERE id=? AND status="done"',
         "l": "SELECT 1 FROM letters WHERE id=? AND due<=?",
@@ -413,3 +546,8 @@ def favorite(item: str, active: bool, user=AUTH):
         ).fetchone()
     )
     db.execute("INSERT OR IGNORE INTO favorites VALUES(?,?)", (u, item))
+
+
+studio.register(app, AUTH, lambda: now(), zone)
+
+accounts.register(app, AUTH, connect, lambda: now())

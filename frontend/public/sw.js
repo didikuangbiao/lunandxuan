@@ -16,3 +16,63 @@ self.addEventListener("fetch", (event) => {
     }),
   );
 });
+
+// Never render sender text or accept arbitrary links from a push payload.
+const sections = {
+  login: "账号与安全",
+  assist: "账号与安全",
+  letter: "信件",
+  question: "问答",
+  answer: "问答",
+  diary: "双人日记",
+  drawing: "小屋",
+  art: "小屋",
+};
+self.addEventListener("push", (event) => {
+  let data;
+  try {
+    data = event.data?.json();
+  } catch {
+    data = null;
+  }
+  const section = Object.hasOwn(sections, data?.kind)
+    ? sections[data.kind]
+    : "今天";
+  event.waitUntil(
+    (async () => {
+      await self.registration.showNotification("同一天", {
+        body:
+          section === "账号与安全"
+            ? "有新的账号安全提醒"
+            : section === "信件"
+              ? "有一封信等你拆开"
+              : data?.kind === "drawing"
+                ? "轮到你接着画啦"
+                : data?.kind === "art"
+                  ? "你们的画完成啦"
+                  : "有新消息，打开看看吧",
+        icon: "/192.png",
+        tag: Number.isSafeInteger(data?.id) ? "day-" + data.id : undefined,
+        data: { section },
+      });
+      const windows = await self.clients.matchAll({ type: "window" });
+      for (const client of windows) client.postMessage({ type: "day-sync" });
+    })(),
+  );
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const section = event.notification.data?.section || "今天";
+  event.waitUntil(
+    (async () => {
+      const [client] = await self.clients.matchAll({ type: "window" });
+      if (client) {
+        await client.focus();
+        client.postMessage({ type: "day-open", section });
+      } else
+        await self.clients.openWindow(
+          "/?notice=" + encodeURIComponent(section),
+        );
+    })(),
+  );
+});

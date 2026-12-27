@@ -10,6 +10,7 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 
+import accounts
 import main
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
@@ -20,9 +21,15 @@ def backup(target, key):
         copy = Path(tmp) / "home.sqlite"
         with closing(main.connect()) as src, closing(sqlite3.connect(copy)) as dst:
             src.backup(dst)
+            dst.execute("PRAGMA secure_delete=ON")
+            for table in ("accounts", "credentials", "requests", "limits", "alerts"):
+                dst.execute("DELETE FROM " + table)
             dst.execute("DELETE FROM sessions")
             dst.execute("DELETE FROM invites")
+            dst.execute("DELETE FROM push_subscriptions")
+            dst.execute("DELETE FROM push_jobs")
             dst.commit()
+            dst.execute("VACUUM")
         nonce = os.urandom(12)
         enc = Cipher(algorithms.AES(key), modes.GCM(nonce)).encryptor()
         partial = target.with_suffix(".partial")
@@ -72,6 +79,10 @@ def export(target):
             "letters",
             "interactions",
             "favorites",
+            "room",
+            "frames",
+            "drawings",
+            "strokes",
         ]:
             out.writestr(
                 table + ".json",
@@ -94,11 +105,15 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "command", choices=["invite", "backup", "restore", "export", "schedule"]
+        "command",
+        choices=["recover", "invite", "backup", "restore", "export", "schedule"],
     )
     parser.add_argument("args", nargs="*")
     command, args = vars(parser.parse_args()).values()
-    if command == "invite":
+    if command == "recover":
+        with closing(main.connect()) as db, db:
+            print(accounts.admin_token(db, int(args[0]), main.now()))
+    elif command == "invite":
         uid = int(args[0])
         if uid not in (1, 2):
             parser.error("角色只能为 1 或 2")

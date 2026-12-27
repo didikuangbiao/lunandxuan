@@ -1,28 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch } from "vue";
-import {
-  Settings,
-  Heart,
-  House,
-  BookHeart,
-  Mail,
-  MailOpen,
-  Send,
-  HeartHandshake,
-  Camera,
-  ChevronRight,
-  ChevronLeft,
-  MessageCircleQuestion,
-  Shuffle,
-  Star,
-  Download,
-  X,
-  CalendarDays,
-  ImagePlus,
-  LockKeyhole,
-  Sun,
-  NotebookPen,
-} from "lucide-vue-next";
+import Security from "./Security.vue";
+import SignIn from "./SignIn.vue";
+import PushSettings from "./PushSettings.vue";
+import Sketch from "./Sketch.vue";
+import Room from "./Room.vue";
 import Scene from "./Scene.vue";
 import {
   useHome,
@@ -34,12 +16,25 @@ import {
 import { dayOf, days, display, grid, shift } from "./date";
 import { poster } from "./export";
 const home = useHome();
+const inside = ref(false),
+  artwork = ref(0);
+function enterRoom(id = 0) {
+  artwork.value = id;
+  inside.value = true;
+}
 const s = computed(() => home.state!);
 const page = ref(0),
   panel = ref(""),
   selected = ref(""),
   filter = ref("日历"),
   month = ref("");
+const emptyText: Record<string, string> = {
+  日历: "这一天还没有日记、问答或信件",
+  双人日记: "还没有一起写过日记",
+  问答: "还没有问过彼此问题",
+  信件: "暂时没有已送达的信件",
+  收藏: "喜欢的故事，点星星收藏",
+};
 const draftDay = ref("");
 const day = computed(() =>
   panel.value === "留下这一刻"
@@ -48,21 +43,16 @@ const day = computed(() =>
       ? selected.value
       : s.value.today,
 );
-const demo = location.hostname === "127.0.0.1" && location.port === "8035";
+const filing = import.meta.env.VITE_ICP_NUMBER;
+const demo =
+  ["127.0.0.1", "localhost"].includes(location.hostname) &&
+  ["8035", "8036", "8038"].includes(location.port);
 const names = computed(() => s.value.users.map((x) => x.name));
 const name = (id: number) => names.value[id - 1];
 const moods = computed(() =>
   s.value.moods.filter((m) => m.day === s.value.today),
 );
-const weather = [
-  "☀️ 晴天",
-  "🌤️ 晴间多云",
-  "☁️ 阴天",
-  "🌧️ 小雨",
-  "⛈️ 暴雨",
-  "🌈 彩虹",
-  "🌙 想你了",
-];
+const weather = ["晴天", "晴间多云", "阴天", "小雨", "暴雨", "彩虹", "想你了"];
 const diaries = (d: string) =>
   s.value.diaries.filter((x) => x.day === d).sort((a, b) => a.uid - b.uid);
 const entry = (uid: number) => diaries(day.value).find((x) => x.uid === uid);
@@ -134,6 +124,15 @@ const list = computed(() => {
         show("纪念卡");
       },
     })),
+    ...s.value.room.drawings
+      .filter((d) => d.finished)
+      .map((d) => ({
+        date: dayOf(d.finished!),
+        key: "a" + d.id,
+        label: "美术馆",
+        title: d.title,
+        open: () => enterRoom(d.id),
+      })),
     ...s.value.questions.map((x) => ({
       date: x.day,
       key: "q" + x.id,
@@ -315,7 +314,7 @@ function animate() {
 }
 async function tap(id: number) {
   if (id === s.value.me) return show("心情天气");
-  if (await home.send("hug")) {
+  if (!hugging.value && (await home.send("hug"))) {
     animate();
     home.toast("抱抱已送给" + name(id));
   }
@@ -353,15 +352,63 @@ async function exportCard() {
     home.toast("生成失败，请检查照片连接");
   }
 }
-async function login() {
-  const t = token.value.trim().split("#invite=").pop();
-  if (t && (await home.send("login", { token: t }))) token.value = "";
+const alertNames: Record<string, string> = {
+  login: "有新设备登录",
+  assist: "伴侣申请找回账号",
+  question: "有新的提问",
+  answer: "有新的回答",
+  drawing: "轮到你画啦",
+  art: "画作完成啦",
+  diary: "日记更新了",
+  hug: "收到一个抱抱",
+  card: "收到和好卡",
+  reply: "和好卡有回复",
+  mood: "心情更新了",
+};
+async function readAlert(a: { id: number; kind: string }) {
+  if (!(await home.send("account/read", { id: String(a.id) }))) return;
+  close();
+  if (["login", "assist"].includes(a.kind)) show("账号与安全");
+  else
+    openNotice(
+      (
+        {
+          question: "问答",
+          answer: "问答",
+          drawing: "小屋",
+          art: "小屋",
+          diary: "双人日记",
+        } as Record<string, string>
+      )[a.kind] || "今天",
+    );
 }
 async function logout() {
-  if (confirm("退出后需要新的邀请链接。确定退出吗？")) {
+  if (
+    confirm("确定退出当前设备吗？未绑定手机号时需要新邀请链接才能重新登录。")
+  ) {
     await home.send("logout");
     location.replace("/");
   }
+}
+function openNotice(section: string) {
+  if (!home.state || panel.value || home.busy) return;
+  if (inside.value) return;
+  if (section === "账号与安全") return show(section);
+  if (section === "小屋") return enterRoom();
+  if (["信件", "问答", "双人日记"].includes(section)) {
+    go(1);
+    filter.value = section;
+  } else go(0);
+}
+async function onPush(event: MessageEvent) {
+  if (
+    !["day-open", "day-sync"].includes(event.data?.type) ||
+    !home.state ||
+    home.busy
+  )
+    return;
+  await home.sync();
+  if (event.data.type === "day-open") openNotice(event.data.section);
 }
 let timer = 0;
 function refresh() {
@@ -371,30 +418,40 @@ onMounted(async () => {
   token.value = new URLSearchParams(location.hash.slice(1)).get("invite") || "";
   if (token.value) history.replaceState(null, "", "/");
   await home.sync();
+  navigator.serviceWorker?.addEventListener("message", onPush);
+  const section = new URLSearchParams(location.search).get("notice");
+  if (section && !token.value) {
+    history.replaceState(null, "", "/");
+    openNotice(section);
+  }
   timer = window.setInterval(refresh, 20000);
   document.addEventListener("visibilitychange", refresh);
   window.addEventListener("online", refresh);
+  window.addEventListener("focus", refresh);
 });
 watch(
   () => home.state?.me,
   () => {
     close();
+    inside.value = false;
     if (home.state) go(0);
   },
 );
 onUnmounted(() => {
+  navigator.serviceWorker?.removeEventListener("message", onPush);
   clearInterval(timer);
   document.removeEventListener("visibilitychange", refresh);
   window.removeEventListener("online", refresh);
+  window.removeEventListener("focus", refresh);
 });
 </script>
 <template>
-  <main :class="{ guest: !s }">
+  <main :class="{ guest: !s, today: s && !page, memories: s && page }">
     <button v-if="home.error" class="error" @click="home.sync()">
       {{ home.error }}
     </button>
     <template v-if="!s">
-      <div class="intro"><Heart fill="currentColor" /> 同一天</div>
+      <div class="intro"><img src="./art/logo.png" alt="同一天" /></div>
       <Scene
         :moods="[]"
         :hug="false"
@@ -405,29 +462,26 @@ onUnmounted(() => {
       <section class="welcome" v-if="home.ready">
         <h1>两个城市，同一天</h1>
         <p>把今天的小事，留给彼此。</p>
-        <form @submit.prevent="login">
-          <input
-            v-model="token"
-            type="password"
-            autocomplete="off"
-            placeholder="粘贴专属邀请链接"
-            aria-label="邀请链接"
-          />
-          <button class="primary" :disabled="!token || home.busy">
-            <MailOpen /> 打开我们的小家
-          </button>
-        </form>
-        <small>仅限两人进入 · 邀请链接使用一次后失效</small>
+        <SignIn :invite="token" />
       </section>
     </template>
     <template v-else>
       <header>
         <h1>
-          <Heart fill="currentColor" />{{ page ? "我们的故事" : "同一天" }}
+          <template v-if="page"><Sketch name="爱心" />我们的故事</template
+          ><img v-else src="./art/logo.png" alt="同一天" />
         </h1>
-        <small v-if="demo">本机体验 · 数据临时保存</small
+        <button
+          v-if="s.alerts?.length"
+          class="alert-count"
+          aria-label="未读消息"
+          @click="show('消息')"
+        >
+          ✉ {{ s.alerts.length }}
+        </button>
+        <small v-if="demo">{{ name(s.me) }} · 临时预览</small
         ><button class="icon" aria-label="设置" @click="show('设置')">
-          <Settings />
+          <img src="./art/settings.png" alt="" />
         </button>
       </header>
       <template v-if="!page">
@@ -450,23 +504,36 @@ onUnmounted(() => {
             @tap="tap"
           />
           <button class="meet" @click="show('设置')">
-            <CalendarDays :size="16" />{{
+            <img src="./art/date.png" alt="" />{{
               meetIn < 0
                 ? "约定下次见面"
                 : meetIn === 0
                   ? "今天就要见面啦！"
                   : "距离下次见面还有 " + meetIn + " 天"
-            }}<ChevronRight :size="15" />
+            }}<Sketch name="前进" />
           </button>
         </section>
         <div class="moods">
-          <button v-for="u in s.users" :key="u.id" @click="tap(u.id)">
-            {{
-              moods.find((m) => m.uid === u.id)?.body ||
-              (u.id === s.me ? "报个心情" : "送个抱抱")
-            }}
+          <button aria-label="回家" @click="enterRoom()">
+            <img src="./art/home.png" alt="" />回家<span
+              v-if="
+                s.room.drawings.some(
+                  (d) => d.status !== 'done' && d.turn === s.me,
+                )
+              "
+              class="turn-dot"
+            ></span>
+          </button>
+          <button @click="tap(3 - s.me)">
+            <img src="./art/paws.png" alt="" />送个抱抱
+          </button>
+          <button @click="tap(s.me)">
+            <img src="./art/sun.png" alt="" />报个心情
           </button>
         </div>
+        <p class="note" v-for="m in moods.filter((m) => m.body)" :key="m.uid">
+          {{ name(m.uid) }} · {{ m.body }}
+        </p>
         <div class="between">
           <h2>今天的我们</h2>
           <small>{{ s.today.replaceAll("-", " . ") }}</small>
@@ -493,8 +560,18 @@ onUnmounted(() => {
               <template v-else-if="entry(u.id)">{{
                 entry(u.id)?.body
               }}</template>
-              <template v-else-if="s.me === u.id"><Camera />留下今天</template>
-              <template v-else><Heart />等{{ u.name }}来</template>
+              <template v-else-if="s.me === u.id"
+                ><img
+                  class="prop"
+                  src="./art/camera.png"
+                  alt=""
+                />留下今天</template
+              >
+              <template v-else
+                ><img class="prop" src="./art/gold.png" alt="" />等{{
+                  u.name
+                }}来</template
+              >
             </div>
             <b>{{ u.name }}</b>
           </button>
@@ -504,7 +581,7 @@ onUnmounted(() => {
           v-if="s.events.length + pending.length + unread.length"
         >
           <button v-for="e in s.events" :key="e.id" @click="openEvent(e)">
-            <HeartHandshake />{{
+            <Sketch :name="e.status === 'hug' ? '爱心' : '和好卡'" />{{
               e.status === "hug"
                 ? "收到一个抱抱"
                 : e.status === "pending"
@@ -512,18 +589,18 @@ onUnmounted(() => {
                     ? "等待对方回应"
                     : "收到一张和好卡"
                   : "和好卡有了回应"
-            }}<ChevronRight />
+            }}<Sketch name="前进" />
           </button>
           <button v-for="l in unread" :key="'l' + l.id" @click="openL(l)">
-            <Mail />有一封信等你拆开<ChevronRight />
+            <Sketch name="信件" />有一封信等你拆开<Sketch name="前进" />
           </button>
           <button
             v-for="item in pending.slice(0, expanded ? undefined : 2)"
             :key="'q' + item.id"
             @click="openQ(item)"
           >
-            <MessageCircleQuestion /><span>{{ item.body }}</span
-            ><ChevronRight />
+            <Sketch name="问答" /><span>{{ item.body }}</span
+            ><Sketch name="前进" />
           </button>
           <button v-if="pending.length > 2" @click="expanded = !expanded">
             {{ expanded ? "收起" : "展开全部 " + pending.length + " 个问题" }}
@@ -531,10 +608,11 @@ onUnmounted(() => {
         </section>
         <div class="actions">
           <button @click="show('问一问')">
-            <MessageCircleQuestion />问一问</button
-          ><button @click="show('写封信')"><Mail />写封信</button
+            <img src="./art/ask.png" alt="" />问一问</button
+          ><button @click="show('写封信')">
+            <img src="./art/mail.png" alt="" />写封信</button
           ><button @click="card ? openEvent(card) : show('和好卡')">
-            <HeartHandshake />和好卡
+            <img src="./art/patch.png" alt="" />和好卡
           </button>
         </div>
         <button v-if="future.length" class="link" @click="show('已封存')">
@@ -542,31 +620,35 @@ onUnmounted(() => {
         </button>
       </template>
       <template v-else>
-        <div class="tabs">
+        <div class="tabs" role="group" aria-label="回忆分类">
           <button
             v-for="tab in ['日历', '双人日记', '问答', '信件', '收藏']"
             :key="tab"
+            :aria-pressed="filter === tab"
             :class="{ active: filter === tab }"
             @click="filter = tab"
           >
-            {{ tab }}
+            <Sketch :name="tab" :filled="tab === filter" />{{ tab }}
           </button>
         </div>
         <template v-if="filter === '日历'">
           <section class="calendar">
+            <div class="rings" aria-hidden="true">
+              <i v-for="n in 8" :key="n" />
+            </div>
             <div class="between">
               <button
                 aria-label="上个月"
                 @click="choose(shift(month + '-01', -1))"
               >
-                <ChevronLeft /></button
+                <Sketch name="返回" /></button
               ><b>{{ month.replace("-", " 年 ") }} 月</b
               ><button
                 aria-label="下个月"
                 :disabled="month >= s.today.slice(0, 7)"
                 @click="choose(shift(month + '-01', 1))"
               >
-                <ChevronRight />
+                <Sketch name="前进" />
               </button>
             </div>
             <div class="grid">
@@ -576,6 +658,8 @@ onUnmounted(() => {
                 :key="i"
                 :disabled="!d || d > s.today"
                 :class="{ selected: d === day }"
+                :aria-pressed="d === day"
+                :aria-label="d || undefined"
                 @click="choose(d)"
               >
                 {{ d ? Number(d.slice(-2)) : "" }}
@@ -593,32 +677,46 @@ onUnmounted(() => {
                 ></span>
               </button>
             </div>
-            <small
-              >🟠 {{ names[0] }}　🩷 {{ names[1] }}　🟢 心情　🔵 问答</small
-            >
+            <div class="legend">
+              <small v-for="(label, i) in [...names, '心情', '问答']" :key="i"
+                ><i :class="'dot' + (i + 1)" />{{ label }}</small
+              >
+            </div>
           </section>
           <div class="between">
             <button class="link" @click="choose(shift(s.today, -12))">
-              去年的今天</button
-            ><button class="link" @click="choose(s.today)">回到今天</button>
+              <Sketch name="去年" />去年的今天</button
+            ><button class="link" @click="choose(s.today)">
+              <Sketch name="日历" />回到今天
+            </button>
           </div>
           <div class="between">
-            <h2>{{ day }}</h2>
+            <h2 class="day-title">{{ day.replaceAll("-", " . ") }}</h2>
             <button class="link" @click="show('留下这一刻')">
-              <NotebookPen />{{ entry(s.me) ? "编辑记录" : "补记一天" }}
+              <Sketch name="补记" />{{ entry(s.me) ? "编辑记录" : "补记一天" }}
             </button>
           </div>
           <p v-for="m in s.moods.filter((m) => m.day === day)" :key="m.uid">
-            {{ name(m.uid) }} · {{ weather[m.weather] }} {{ m.body }}
+            {{ name(m.uid) }} · <Sketch :name="'天气' + m.weather" />{{
+              weather[m.weather]
+            }}
+            {{ m.body }}
           </p>
         </template>
+        <div v-else-if="visible.length" class="chapter">
+          <b>{{ filter }} · {{ visible.length }}</b>
+        </div>
         <div class="timeline">
           <button v-for="item in visible" :key="item.key" @click="item.open()">
-            <small
-              >{{ item.date }}　{{ item.label }}
-              {{ fav(item.key) ? "★" : "" }}</small
-            ><span>{{ item.title }}</span>
-            <div v-if="item.label === '双人日记'">
+            <div class="story-label">
+              <Sketch :name="item.label" /><b>{{ item.label }}</b
+              ><small>{{ item.date.replaceAll("-", " . ") }}</small
+              ><Sketch v-if="fav(item.key)" name="收藏" filled /><Sketch
+                name="前进"
+              />
+            </div>
+            <span>{{ item.title }}</span>
+            <div class="prints" v-if="item.label === '双人日记'">
               <template v-for="r in diaries(item.date)" :key="r.uid"
                 ><img
                   v-if="r.photo"
@@ -630,20 +728,39 @@ onUnmounted(() => {
           </button>
         </div>
         <div v-if="!visible.length" class="empty">
-          <BookHeart />这里还没有故事
+          <img src="./art/hug.png" alt="" /><b>{{ emptyText[filter] }}</b>
         </div>
       </template>
       <nav>
-        <button :class="{ active: !page }" @click="go(0)"><House />今天</button
+        <button :class="{ active: !page }" @click="go(0)">
+          <img src="./art/home.png" alt="" />今天</button
         ><button :class="{ active: page }" @click="go(1)">
-          <BookHeart />回忆
+          <img src="./art/book.png" alt="" />回忆
         </button>
       </nav>
+      <Room
+        v-if="inside"
+        :initial="artwork"
+        :hug="hugging"
+        @tap="tap"
+        @exit="inside = false"
+        @mail="unread.length ? openL(unread[0]) : show('写封信')"
+        @book="
+          inside = false;
+          go(1);
+        "
+      />
       <div v-if="panel" class="overlay" @click.self="close">
         <section class="sheet" role="dialog" :aria-label="panel">
           <div class="between">
-            <h2>{{ image ? "保存图片" : panel }}</h2>
-            <button class="icon" @click="close" aria-label="关闭"><X /></button>
+            <h2>
+              <Sketch :name="image ? '保存图片' : panel" />{{
+                image ? "保存图片" : panel
+              }}
+            </h2>
+            <button class="icon" @click="close" aria-label="关闭">
+              <Sketch name="关闭" />
+            </button>
           </div>
           <fieldset :disabled="home.busy">
             <template v-if="image"
@@ -655,7 +772,25 @@ onUnmounted(() => {
               ><small>也可以长按图片保存</small></template
             >
             <template v-else>
-              <template v-if="panel === '设置'">
+              <Security v-if="panel === '账号与安全'" />
+              <template v-else-if="panel === '消息'">
+                <p v-if="!s.alerts.length">已经看完啦</p>
+                <button
+                  class="alert-line"
+                  v-for="a in s.alerts"
+                  :key="a.id"
+                  @click="readAlert(a)"
+                >
+                  {{ alertNames[a.kind] || "新消息" }}
+                  <small>{{
+                    new Date(a.at * 1000).toLocaleString("zh-CN")
+                  }}</small>
+                </button>
+              </template>
+              <template v-else-if="panel === '设置'">
+                <button class="alert-line" @click="show('账号与安全')">
+                  账号与安全 <span>›</span>
+                </button>
                 <label
                   >相爱第一天<input type="date" :max="s.today" v-model="start"
                 /></label>
@@ -672,6 +807,7 @@ onUnmounted(() => {
                 >
                   保存日期
                 </button>
+                <PushSettings />
                 <p>
                   点击自己的小动物设置心情，点击对方送出抱抱。所有日期按北京时间计算。
                 </p>
@@ -687,7 +823,7 @@ onUnmounted(() => {
                     :class="{ active: forecast === i }"
                     @click="forecast = i"
                   >
-                    {{ w }}
+                    <Sketch :name="'天气' + i" /> {{ w }}
                   </button>
                 </div>
                 <input
@@ -701,7 +837,7 @@ onUnmounted(() => {
                     save('mood', { weather: forecast, body: text }, 'PUT')
                   "
                 >
-                  <Sun />更新心情
+                  <Sketch name="心情天气" />更新心情
                 </button>
               </template>
               <template v-if="panel === '留下这一刻'">
@@ -723,7 +859,8 @@ onUnmounted(() => {
                   移除照片
                 </button>
                 <label class="upload"
-                  ><ImagePlus /> {{ preview ? "更换照片" : "拍照或从相册选择"
+                  ><Sketch name="照片" />
+                  {{ preview ? "更换照片" : "拍照或从相册选择"
                   }}<input hidden type="file" accept="image/*" @change="pick"
                 /></label>
                 <textarea
@@ -777,7 +914,7 @@ onUnmounted(() => {
                       {{ c }}
                     </option></select
                   ><button class="link" @click="draw">
-                    <Shuffle />随机抽题
+                    <Sketch name="随机" />随机抽题
                   </button>
                 </div>
                 <button
@@ -792,7 +929,7 @@ onUnmounted(() => {
                     )
                   "
                 >
-                  <Send />送出问题
+                  <Sketch name="发送" />送出问题
                 </button>
               </template>
               <template v-if="panel === '问答' && q">
@@ -813,7 +950,7 @@ onUnmounted(() => {
                 <p v-else-if="q.status === 'skip'">已跳过</p>
                 <template v-else-if="q.blind || q.uid !== s.me">
                   <p v-if="q.blind">
-                    <LockKeyhole :size="15" />
+                    <Sketch name="保密" />
                     双方提交后揭晓，此前可以修改自己的答案。
                   </p>
                   <textarea
@@ -879,7 +1016,7 @@ onUnmounted(() => {
                     )
                   "
                 >
-                  <Mail />封存这封信
+                  <Sketch name="信件" />封存这封信
                 </button>
                 <button class="link" @click="panel = '写封信'">继续编辑</button>
               </template>
@@ -895,7 +1032,7 @@ onUnmounted(() => {
               >
               <template v-if="panel === '慢递信箱' && letter">
                 <article class="unfold">
-                  <MailOpen />
+                  <Sketch name="信件" />
                   <p>{{ letter.body }}</p>
                   <b>—— {{ name(letter.uid) }}</b>
                 </article>
@@ -926,7 +1063,7 @@ onUnmounted(() => {
                   :disabled="!text.trim()"
                   @click="save('cards', { body: text }, 'POST', '和好卡已送出')"
                 >
-                  <HeartHandshake />送出和好卡
+                  <Sketch name="和好卡" />送出和好卡
                 </button>
               </template>
               <template
@@ -935,6 +1072,7 @@ onUnmounted(() => {
                 <Scene
                   v-if="['hug', 'accept'].includes(event.status)"
                   :moods="[]"
+                  passive
                   :hug="true"
                   :mail="false"
                   :names="names"
@@ -994,11 +1132,11 @@ onUnmounted(() => {
                     )
                   "
                 >
-                  <Star :fill="fav(target) ? 'currentColor' : 'none'" />{{
+                  <Sketch name="收藏" :filled="fav(target)" />{{
                     fav(target) ? "已收藏" : "收藏"
                   }}</button
                 ><button class="link" @click="exportCard">
-                  <Download />导出纪念卡
+                  <Sketch name="下载" />导出纪念卡
                 </button>
               </div>
             </template>
@@ -1006,6 +1144,42 @@ onUnmounted(() => {
         </section>
       </div>
     </template>
+    <footer v-if="filing" class="filing">
+      <a
+        href="https://beian.miit.gov.cn/"
+        target="_blank"
+        rel="noopener noreferrer"
+        >{{ filing }}</a
+      >
+    </footer>
     <div class="toast" v-if="home.notice" role="status">{{ home.notice }}</div>
   </main>
 </template>
+
+<style scoped>
+.alert-count {
+  background: #ffe4cd;
+  color: #923f28;
+  padding: 5px 10px;
+  border-radius: 18px;
+  margin-left: auto;
+}
+.alert-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 14px 8px;
+  border-bottom: 1px dashed #dbb693;
+}
+
+.filing {
+  text-align: center;
+  font-size: 12px;
+  padding: 16px 0 calc(12px + env(safe-area-inset-bottom));
+}
+.filing a {
+  color: #765847;
+  text-decoration: none;
+}
+</style>

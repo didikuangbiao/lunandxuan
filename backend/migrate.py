@@ -1,0 +1,47 @@
+"""Atomic upgrade from the original one-session-per-role schema."""
+
+from pathlib import Path
+
+
+def initialize(db):
+    schema = Path(__file__).with_name("schema.sql").read_text()
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("BEGIN IMMEDIATE")
+    legacy = False
+    if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+        legacy = bool(db.execute("PRAGMA table_info(sessions)").fetchall())
+    if legacy:
+        for name in ("forget_push", "recall_push", "seen_push", "schedule_push"):
+            db.execute(f"DROP TRIGGER IF EXISTS {name}")
+        db.execute("DROP INDEX IF EXISTS push_ready")
+        db.execute("ALTER TABLE sessions RENAME TO previous_sessions")
+        has_push = bool(db.execute("PRAGMA table_info(push_subscriptions)").fetchall())
+        if has_push:
+            for table in ("push_subscriptions", "push_jobs"):
+                db.execute(f"ALTER TABLE {table} RENAME TO previous_{table}")
+    # executescript implicitly commits an existing transaction.
+    import sqlite3
+
+    statement = ""
+    for line in schema.splitlines(True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            db.execute(statement)
+            statement = ""
+    if statement.strip():
+        raise RuntimeError("incomplete schema")
+    if legacy:
+        db.execute("""INSERT INTO sessions(hash,uid,expires,label)
+            SELECT hash,uid,expires,'原登录设备' FROM previous_sessions""")
+        if has_push:
+            db.execute("""INSERT INTO push_subscriptions(device,uid,endpoint,subscription)
+                SELECT s.id,p.uid,p.endpoint,p.subscription FROM previous_push_subscriptions p
+                JOIN sessions s USING(uid) WHERE s.expires>unixepoch()""")
+            db.execute("""INSERT INTO push_jobs(id,device,uid,kind,letter_id,due,ready,attempts)
+                SELECT j.id,p.device,j.uid,j.kind,j.letter_id,j.due,j.ready,j.attempts
+                FROM previous_push_jobs j JOIN push_subscriptions p USING(uid)""")
+            db.execute("DROP TABLE previous_push_jobs")
+            db.execute("DROP TABLE previous_push_subscriptions")
+        db.execute("DROP TABLE previous_sessions")
+    db.execute("PRAGMA user_version=2")
+    db.commit()
