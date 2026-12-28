@@ -167,12 +167,15 @@ import bedroomIcon from "./art/crayon/bedroom.png";
 import catIcon from "./art/crayon/cat.png";
 import gardenIcon from "./art/crayon/garden.png";
 import fingertipIcon from "./art/crayon/fingertip.png";
+import hugIcon from "./art/crayon/hug.png";
 const shortcuts = [
   { label: "偷偷想你", icon: missIcon },
   { label: "双人卧室", icon: bedroomIcon },
   { label: "我们的猫", icon: catIcon },
   { label: "爱情花园", icon: gardenIcon },
   { label: "指尖相遇", icon: fingertipIcon },
+  { label: "发送心跳", icon: hugIcon },
+  { label: "早安回顾", icon: bedroomIcon },
 ];
 const text = ref(""),
   token = ref(""),
@@ -552,6 +555,10 @@ async function readAlert(a: { id: number; kind: string }) {
           drawing: "小屋",
           art: "小屋",
           diary: "双人日记",
+          chat: "聊天",
+          letter: "信件",
+          capsule: "时光胶囊",
+          rps: "猜拳奶茶",
         } as Record<string, string>
       )[a.kind] || "今天",
     );
@@ -563,13 +570,18 @@ async function logout() {
     clearInterval(chatTimer); if (await home.send("logout")) location.replace("/");
   }
 }
+let pendingNotice = "";
 function openNotice(section: string) {
-  if (!home.state || panel.value || home.busy) return;
+  if (!home.state || home.busy) { pendingNotice = section; return; }
+  pendingNotice = "";
+  close(); chatOpen.value = false;
   if (["星空邀请", "心跳", "声音便利贴"].includes(section))
     return companions.value?.open(section);
-  if (inside.value) return;
+  if (section === "聊天") { chatOpen.value = true; chatUnread.value = 0; return; }
   if (section === "账号与安全") return show(section);
+  if (["时光胶囊", "猜拳奶茶", "心情天气"].includes(section)) return show(section);
   if (section === "小屋") return enterRoom();
+  inside.value = false;
   if (["信件", "问答", "双人日记"].includes(section)) {
     go(1);
     filter.value = section;
@@ -584,6 +596,7 @@ async function onPush(event: MessageEvent) {
     return;
   await home.sync();
   if (event.data.type === "day-open") openNotice(event.data.section);
+  else if (pendingNotice) openNotice(pendingNotice);
 }
 let timer = 0;
 let chatTimer = 0;
@@ -1500,7 +1513,7 @@ onUnmounted(() => {
 .moods img.crayon.hug-icon { width: 76px !important; height: 76px !important; }
 .moods img.crayon.small { width: 52px !important; height: 52px !important; }
 .moods .primary-action { background: none !important; color: #b94f40 !important; }
-.shortcuts { display: grid !important; grid-template-columns: repeat(5, 1fr); gap: 2px; overflow: visible !important; padding: 8px 0 4px !important; }
+.shortcuts { display: grid !important; grid-template-columns: repeat(4, 1fr); gap: 2px; overflow: visible !important; padding: 8px 0 4px !important; }
 .shortcuts button { background: none !important; border: 0 !important; box-shadow: none !important; padding: 4px 0 !important; display: flex; flex-direction: column; align-items: center; gap: 3px; color: #6b4f3a; font-weight: 800; font-size: 12px; transition: transform 0.15s; }
 .shortcuts img.sc-icon { width: 48px; height: 48px; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(140,90,40,0.22)); }
 .memory-entries button { background: none !important; border: 0 !important; box-shadow: none !important; display: flex; flex-direction: column; align-items: center; gap: 3px; color: #6b4f3a; font-weight: 900; transition: transform 0.15s; }

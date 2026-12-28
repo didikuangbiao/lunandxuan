@@ -38,7 +38,7 @@ zone = timezone(timedelta(hours=8))
 async def lifespan(app):
     send = push.configured()
     app.state.push = send
-    task = asyncio.create_task(push.worker(connect, now, send)) if send else None
+    task = asyncio.create_task(push.worker(connect, now, send)) if send else asyncio.create_task(push.capsule_worker(connect, now))
     try:
         yield
     finally:

@@ -133,18 +133,25 @@ class Decor(BaseModel):
     x: float = Field(0.5, ge=0, le=1)
 
 
+def rps_rows(db, u):
+    """Peer choice is masked until both sides of a round have played."""
+    rows = [dict(r) for r in db.execute(
+        "SELECT id,uid,choice,at,round FROM rps ORDER BY id DESC LIMIT 40")]
+    by_round = {}
+    for r in rows:
+        by_round.setdefault(r["round"], set()).add(r["uid"])
+    for r in rows:
+        if r["uid"] != u and len(by_round[r["round"]]) < 2:
+            r["choice"] = None
+    return rows
+
+
 def snapshot(db, u, dt):
     def rows(sql, *args):
         return [dict(r) for r in db.execute(sql, args)]
 
     stamp = int(dt.timestamp())
-    for cap in db.execute(
-        "SELECT id,uid FROM capsules WHERE due<=? AND opened=0", (stamp,)
-    ).fetchall():
-        if db.execute(
-            "UPDATE capsules SET opened=1 WHERE id=? AND opened=0", (cap["id"],)
-        ).rowcount:
-            push.notify(db, 3 - cap["uid"], "capsule", stamp, "c" + str(cap["id"]))
+    push.expire_capsules(db, stamp)
     day = dt.date().isoformat()
     house = rows("SELECT * FROM cottage")[0]
     nights = rows(
@@ -181,7 +188,7 @@ def snapshot(db, u, dt):
             "SELECT id,uid,at,due,opened,CASE WHEN due<=? THEN body ELSE '' END AS body FROM capsules ORDER BY due",
             stamp,
         ),
-        rps=rows("SELECT * FROM rps ORDER BY id DESC LIMIT 40"),
+        rps=rps_rows(db, u),
         keepsakes=rows(
             "SELECT id,uid,kind,spot,body,at,due,seen,mime,transcript FROM keepsakes WHERE uid=? OR due<=? ORDER BY id DESC LIMIT 300",
             u,
@@ -333,13 +340,24 @@ def register(app, auth, now, zone, clean_photo):
         old = idempotent.existing(db, "rps", u, rid)
         if old:
             require(old["choice"] == choice, "这一拳已记录", 409)
-            return {"id": old["id"], "duplicate": True}
+            return {"id": old["id"], "round": old["round"], "duplicate": True}
+        latest = db.execute(
+            "SELECT round FROM rps ORDER BY round DESC, id DESC LIMIT 1"
+        ).fetchone()
+        rnd = latest[0] if latest and latest[0] else 0
+        players = {r[0]: r for r in db.execute(
+            "SELECT uid,id,choice FROM rps WHERE round=?", (rnd,))} if rnd else {}
+        if len(players) >= 2 or not players:
+            rnd += 1
+        elif u in players:  # repeat submission cannot break the open round
+            mine = players[u]
+            return {"id": mine["id"], "round": rnd, "duplicate": True}
         cur = db.execute(
-            "INSERT INTO rps(uid,choice,at,client_id) VALUES(?,?,?,?)",
-            (u, choice, now(), rid),
+            "INSERT INTO rps(uid,choice,at,client_id,round) VALUES(?,?,?,?,?)",
+            (u, choice, now(), rid, rnd),
         )
         push.enqueue_throttled(db, u, "rps", now(), "r" + str(cur.lastrowid))
-        return {"id": cur.lastrowid, "duplicate": False}
+        return {"id": cur.lastrowid, "round": rnd, "duplicate": False}
 
     @app.post("/api/wish-list")
     def wish_add(data: dict, user=auth):

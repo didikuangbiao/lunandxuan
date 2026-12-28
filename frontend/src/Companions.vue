@@ -95,6 +95,11 @@ async function open(title: string, where = "") {
     if (!result?.invited) return home.toast("这次星空邀请已结束");
     title = "指尖相遇";
   }
+  if (title === "发送心跳") {
+    if (await ritual("heart")) home.toast("心跳已送出 ♥");
+    return;
+  }
+  if (title === "早安回顾") title = "双人卧室";
   if (title === "心跳") {
     if (!(await ritual("read"))) return;
     await ping();

@@ -40,6 +40,15 @@ const kinds = {
   card: ["回忆", "收到一张和好卡"],
   login: ["账号", "有新设备登录提醒"],
   assist: ["账号", "有账号安全提醒"],
+  chat: ["日常", "有新的聊天消息"],
+};
+// Display category and navigation target are separate concerns.
+const targets = {
+  chat: "聊天", letter: "信件", question: "问答", answer: "问答",
+  sky: "星空邀请", heart: "心跳", voice: "声音便利贴",
+  diary: "双人日记", drawing: "小屋", art: "小屋",
+  capsule: "时光胶囊", rps: "猜拳奶茶",
+  login: "账号与安全", assist: "账号与安全",
 };
 self.addEventListener("push", (event) => {
   let data;
@@ -55,7 +64,7 @@ self.addEventListener("push", (event) => {
         body,
         icon: "/192.png",
         tag: Number.isSafeInteger(data?.id) ? "day-" + data.id : undefined,
-        data: { section: category },
+        data: { section: targets[data?.kind] || "今天" },
       });
       const windows = await self.clients.matchAll({ type: "window" });
       for (const client of windows) client.postMessage({ type: "day-sync" });

@@ -134,10 +134,25 @@ def enqueue(db, sender, kind, stamp, item=None):
     notify(db, 3 - sender, kind, stamp, item)
 
 
+def expire_capsules(db, stamp):
+    """Server-side capsule-due notification; never depends on a page open."""
+    opened = 0
+    for cap in db.execute(
+        "SELECT id,uid FROM capsules WHERE due<=? AND opened=0", (stamp,)
+    ).fetchall():
+        if db.execute(
+            "UPDATE capsules SET opened=1 WHERE id=? AND opened=0", (cap["id"],)
+        ).rowcount:
+            notify(db, 3 - cap["uid"], "capsule", stamp, "c" + str(cap["id"]))
+            opened += 1
+    return opened
+
+
 def dispatch(connect, clock, send):
     """Claim one job with a lease. Never hold the write lock during HTTP."""
     stamp = clock()
     with closing(connect()) as db, db:
+        expire_capsules(db, stamp)
         if not db.execute(
             "SELECT 1 FROM push_jobs WHERE ready<=? LIMIT 1", (stamp,)
         ).fetchone():
@@ -204,3 +219,14 @@ async def worker(connect, clock, send):
         except Exception:  # noqa: BLE001 - isolate vendor errors without logging credentials
             log.warning("Push queue unavailable, retrying")
         await asyncio.sleep(1)
+
+
+async def capsule_worker(connect, clock):
+    """Runs even when Web Push transport is unconfigured."""
+    while True:
+        try:
+            with closing(connect()) as db, db:
+                expire_capsules(db, clock())
+        except Exception:  # noqa: BLE001
+            log.warning("Capsule expiry unavailable, retrying")
+        await asyncio.sleep(30)
