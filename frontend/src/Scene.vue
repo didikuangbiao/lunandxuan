@@ -215,7 +215,7 @@ function onTap(id: number) {
     >
       <span class="actor" aria-hidden="true">
         <i class="ground-shadow"></i>
-        <i v-if="online && id !== me" class="online-heart">♥</i>
+        
         <Character
           :character="characterFor(id, home.state?.users.find((u) => u.id === id)?.animal)"
           :pose="poseFor(id)"

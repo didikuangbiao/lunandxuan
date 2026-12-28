@@ -1546,3 +1546,5 @@ main.today .moods button, main.today .shortcuts button, main.today .memory-entri
 
 /* character safe-area: never clipped */
 .scene .actor { transform-origin: 50% 100% !important; }
+
+.scene .name-tag, .scene .actor-name, .scene .tag { border-radius: 999px !important; }
