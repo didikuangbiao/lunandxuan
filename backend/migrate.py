@@ -37,6 +37,21 @@ def initialize(db):
             statement = ""
     if statement.strip():
         raise RuntimeError("incomplete schema")
+    rcols = [r[1] for r in db.execute("PRAGMA table_info(rps)")]
+    if rcols and "round" not in rcols:
+        db.execute("ALTER TABLE rps ADD COLUMN round INTEGER")
+    if rcols:
+        # Backfill legacy rows into sequential two-player rounds.
+        rnd, seen = 0, set()
+        for rid_, uid in db.execute(
+            "SELECT id,uid FROM rps WHERE round IS NULL ORDER BY id"
+        ).fetchall():
+            if not seen or len(seen) >= 2 or uid in seen:
+                rnd = db.execute(
+                    "SELECT coalesce(max(round),0) FROM rps").fetchone()[0] + 1
+                seen = set()
+            db.execute("UPDATE rps SET round=? WHERE id=?", (rnd, rid_))
+            seen.add(uid)
     cols = [r[1] for r in db.execute("PRAGMA table_info(keepsakes)")]
     if cols and "transcript" not in cols:
         db.execute("ALTER TABLE keepsakes ADD COLUMN transcript TEXT")

@@ -42,7 +42,7 @@ export type Life = {
   care: { id: number; uid: number; action: string; at: number }[];
   keepsakes: Keepsake[];
   capsules: { id: number; uid: number; body: string; at: number; due: number; opened: number }[];
-  rps: { id: number; uid: number; choice: number; at: number }[];
+  rps: { id: number; uid: number; choice: number | null; at: number; round?: number }[];
 };
 type Visit = {
   online: boolean;

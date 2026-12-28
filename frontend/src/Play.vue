@@ -44,14 +44,14 @@ const rounds = computed(() => {
       round = {};
       out.push(round);
     }
-    if (r.uid === me.value && round.mine === undefined) round.mine = r.choice;
+    if (r.uid === me.value && round.mine === undefined) round.mine = r.choice ?? undefined;
     else if (r.uid !== me.value && round.theirs === undefined)
-      round.theirs = r.choice;
+      round.theirs = r.choice ?? undefined;
     else {
       round = {};
       out.push(round);
-      if (r.uid === me.value) round.mine = r.choice;
-      else round.theirs = r.choice;
+      if (r.uid === me.value) round.mine = r.choice ?? undefined;
+      else round.theirs = r.choice ?? undefined;
     }
     if (round.mine !== undefined && round.theirs !== undefined) {
       const d = (round.mine - round.theirs + 3) % 3;

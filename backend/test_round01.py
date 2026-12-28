@@ -59,11 +59,15 @@ class Round01(unittest.TestCase):
         self.assertEqual(alerts, 1)
 
     def test_rps_and_hug_writes_not_throttled(self):
-        for i in range(2):
-            r = self.a.post(
-                "/api/rps", json={"choice": i, "request_id": f"rps-000{i}"}
-            )
-            self.assertEqual(r.status_code, 200)
+        # Stage 04 round semantics: same player cannot play twice in one
+        # open round; the peer's distinct submission is never throttled.
+        r = self.a.post("/api/rps", json={"choice": 0, "request_id": "rps-0000"})
+        self.assertEqual(r.status_code, 200)
+        again = self.a.post("/api/rps", json={"choice": 1, "request_id": "rps-0001"})
+        self.assertTrue(again.json()["duplicate"])
+        peer = self.b.post("/api/rps", json={"choice": 1, "request_id": "rps-0002"})
+        self.assertEqual(peer.status_code, 200)
+        self.assertFalse(peer.json()["duplicate"])
         retry = self.a.post(
             "/api/rps", json={"choice": 0, "request_id": "rps-0000"}
         )
@@ -252,3 +256,39 @@ class Round01Chat(unittest.TestCase):
             self.assertEqual(
                 db.execute("SELECT mime FROM chat_messages WHERE kind='voice'")
                 .fetchone()[0], "audio/x-m4a")
+
+
+class Round01Stage04(unittest.TestCase):
+    setUp = test_home.Home.setUp
+    state = test_home.Home.state
+
+    def test_rps_peer_choice_masked_until_complete(self):
+        self.a.post("/api/rps", json={"choice": 2, "request_id": "rps-2000"})
+        raw = self.b.get("/api/state").text
+        rows = self.state(self.b)["life"]["rps"]
+        self.assertEqual(rows[0]["choice"], None)
+        self.assertNotIn('"choice": 2', raw)
+        self.assertEqual(self.state(self.a)["life"]["rps"][0]["choice"], 2)
+        self.b.post("/api/rps", json={"choice": 0, "request_id": "rps-2001"})
+        rows = self.state(self.b)["life"]["rps"]
+        self.assertEqual(sorted(r["choice"] for r in rows), [0, 2])
+
+    def test_capsule_due_server_task_without_page_open(self):
+        due = self.clock + 60
+        self.a.post("/api/capsule", json={
+            "body": "later", "due": due, "request_id": "capsule-2000"})
+        self.clock += 61
+        # dispatch is the server worker path; no /api/state call happens.
+        main.push.dispatch(main.connect, main.now, lambda s, p: 201)
+        with closing(main.connect()) as db:
+            self.assertEqual(
+                db.execute("SELECT opened FROM capsules").fetchone()[0], 1)
+            self.assertEqual(db.execute(
+                "SELECT count(*) FROM alerts WHERE uid=2 AND kind='capsule'"
+            ).fetchone()[0], 2)  # buried + due
+        # Idempotent: second run opens nothing new.
+        main.push.dispatch(main.connect, main.now, lambda s, p: 201)
+        with closing(main.connect()) as db:
+            self.assertEqual(db.execute(
+                "SELECT count(*) FROM alerts WHERE uid=2 AND kind='capsule'"
+            ).fetchone()[0], 2)
