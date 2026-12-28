@@ -1848,3 +1848,6 @@ main, .chat { animation: page-in .28s ease both; }
 @media (prefers-reduced-motion: reduce) { main, .chat { animation: none; } }
 
 body.kb-open nav { display: none !important; }
+
+.chat footer { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
+body.kb-open .chat footer { padding-bottom: 10px !important; }
