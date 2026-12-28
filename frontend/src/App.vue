@@ -155,12 +155,17 @@ const perfectDay = computed(() => {
   const diaryUids = new Set(diaries(s.value.today).map((d) => d.uid));
   return (moodUids.has(1) && moodUids.has(2)) || (diaryUids.has(1) && diaryUids.has(2));
 });
+import missIcon from "./art/crayon/miss.png";
+import bedroomIcon from "./art/crayon/bedroom.png";
+import catIcon from "./art/crayon/cat.png";
+import gardenIcon from "./art/crayon/garden.png";
+import fingertipIcon from "./art/crayon/fingertip.png";
 const shortcuts = [
-  { label: "偷偷想你", icon: "爱心轮廓" },
-  { label: "双人卧室", icon: "月亮" },
-  { label: "我们的猫", icon: "猫" },
-  { label: "爱情花园", icon: "花" },
-  { label: "指尖相遇", icon: "指尖" },
+  { label: "偷偷想你", icon: missIcon },
+  { label: "双人卧室", icon: bedroomIcon },
+  { label: "我们的猫", icon: catIcon },
+  { label: "爱情花园", icon: gardenIcon },
+  { label: "指尖相遇", icon: fingertipIcon },
 ];
 const text = ref(""),
   token = ref(""),
@@ -704,7 +709,7 @@ onUnmounted(() => {
         </section>
         <div class="moods">
           <button aria-label="回家" @click="enterRoom()">
-            <img src="./art/home.png" alt="" />回家<span
+            <img class="crayon" src="./art/crayon/home.png" alt="" /><span>回家</span><span
               v-if="
                 s.room.drawings.some(
                   (d) => d.status !== 'done' && d.turn === s.me,
@@ -714,21 +719,21 @@ onUnmounted(() => {
             ></span>
           </button>
           <button class="primary-action" @click="tap(3 - s.me)">
-            <img src="./art/paws.png" alt="" />送个抱抱
+            <img class="crayon hug-icon" src="./art/crayon/hug.png" alt="" /><span>送个抱抱</span>
           </button>
           <button @click="show('心情天气')">
-            <img src="./art/sun.png" alt="" />报个心情
+            <img class="crayon" src="./art/crayon/mood.png" alt="" /><span>报个心情</span>
           </button>
-          <button class="secondary-action" @click="show('时光胶囊')"><Sketch name="信封" />时光胶囊</button>
-          <button class="secondary-action" @click="show('猜拳奶茶')"><Sketch name="拳头" />猜拳奶茶</button>
-          <button class="secondary-action" @click="show('我们的回顾')"><Sketch name="书" />我们的回顾</button>
+          <button class="secondary-action" @click="show('时光胶囊')"><img class="crayon small" src="./art/crayon/capsule.png" alt="" /><span>时光胶囊</span></button>
+          <button class="secondary-action" @click="show('猜拳奶茶')"><img class="crayon small" src="./art/crayon/rps.png" alt="" /><span>猜拳奶茶</span></button>
+          <button class="secondary-action" @click="show('我们的回顾')"><img class="crayon small" src="./art/crayon/review.png" alt="" /><span>我们的回顾</span></button>
           <button @click="companions?.open('声音日记')">
-            <Sketch name="麦克风" />声音日记
+            <img class="crayon small" src="./art/crayon/voice.png" alt="" /><span>声音日记</span>
           </button>
         </div>
         <div class="shortcuts">
           <button v-for="sc in shortcuts" :key="sc.label" @click="companions?.open(sc.label)">
-            <Sketch :name="sc.icon" />{{ sc.label }}
+            <img class="crayon sc-icon" :src="sc.icon" alt="" /><span>{{ sc.label }}</span>
           </button>
         </div>
         <p class="note" v-for="m in moods.filter((m) => m.body)" :key="m.uid">
@@ -828,8 +833,8 @@ onUnmounted(() => {
           </button>
         </div>
         <div class="memory-entries">
-          <button @click="show('照片墙')"><Sketch name="相机" />照片墙</button>
-          <button @click="show('愿望清单')"><Sketch name="星星" />愿望清单</button>
+          <button @click="show('照片墙')"><img class="crayon small" src="./art/crayon/review.png" alt="" /><span>照片墙</span></button>
+          <button @click="show('愿望清单')"><img class="crayon small" src="./art/crayon/mood.png" alt="" /><span>愿望清单</span></button>
         </div>
         <template v-if="filter === '日历'">
           <section class="calendar">
@@ -960,9 +965,9 @@ onUnmounted(() => {
       </Transition>
       <Teleport to="body"><nav v-if="!panel && !inside && !immersive">
         <button :class="{ active: !page }" @click="go(0)">
-          <img src="./art/home.png" alt="" />今天</button
+          <img class="nav-icon" src="./art/crayon/home.png" alt="" />今天</button
         ><button :class="{ active: page }" @click="go(1)">
-          <img src="./art/book.png" alt="" />回忆
+          <img class="nav-icon" src="./art/crayon/review.png" alt="" />回忆
         </button>
       </nav></Teleport>
       <Room
@@ -1466,4 +1471,20 @@ onUnmounted(() => {
   color: #765847;
   text-decoration: none;
 }
+
+/* crayon frameless buttons */
+.moods { display: grid !important; grid-template-columns: repeat(12, 1fr) !important; gap: 6px 2px !important; background: none !important; border: 0 !important; box-shadow: none !important; padding: 6px 0 2px !important; }
+.moods button { grid-column: span 4; display: flex !important; flex-direction: column; align-items: center; gap: 3px; background: none !important; border: 0 !important; box-shadow: none !important; padding: 6px 0 !important; color: #6b4f3a !important; font-weight: 900; font-size: 15px; transition: transform 0.15s; }
+.moods button.secondary-action, .moods button:nth-child(n+4) { grid-column: span 3; font-size: 13px; }
+.moods button:active, .shortcuts button:active, .memory-entries button:active { transform: scale(0.94); }
+.moods img.crayon { width: 64px !important; height: 64px !important; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(140,90,40,0.25)); }
+.moods img.crayon.hug-icon { width: 76px !important; height: 76px !important; }
+.moods img.crayon.small { width: 52px !important; height: 52px !important; }
+.moods .primary-action { background: none !important; color: #b94f40 !important; }
+.shortcuts { display: grid !important; grid-template-columns: repeat(5, 1fr); gap: 2px; overflow: visible !important; padding: 8px 0 4px !important; }
+.shortcuts button { background: none !important; border: 0 !important; box-shadow: none !important; padding: 4px 0 !important; display: flex; flex-direction: column; align-items: center; gap: 3px; color: #6b4f3a; font-weight: 800; font-size: 12px; transition: transform 0.15s; }
+.shortcuts img.sc-icon { width: 48px; height: 48px; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(140,90,40,0.22)); }
+.memory-entries button { background: none !important; border: 0 !important; box-shadow: none !important; display: flex; flex-direction: column; align-items: center; gap: 3px; color: #6b4f3a; font-weight: 900; transition: transform 0.15s; }
+.memory-entries img.crayon.small { width: 52px; height: 52px; object-fit: contain; }
+nav img.nav-icon { width: 24px !important; height: 24px !important; object-fit: contain; }
 </style>
