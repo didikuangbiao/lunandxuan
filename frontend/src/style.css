@@ -1538,3 +1538,11 @@ main header, main .topbar { background: none !important; border: 0 !important; b
 
 main.today .perfect-day, main .perfect-day { background: none !important; box-shadow: none !important; color: #b94f40 !important; }
 main.today .moods button, main.today .shortcuts button, main.today .memory-entries button { background: none !important; background-image: none !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
+
+/* keep characters fully inside scene */
+.scene .actor { width: 52% !important; left: 24% !important; }
+.scene .bunny .actor { left: 20% !important; }
+.scene .bear .actor { left: 28% !important; }
+
+/* character safe-area: never clipped */
+.scene .actor { transform-origin: 50% 100% !important; }
