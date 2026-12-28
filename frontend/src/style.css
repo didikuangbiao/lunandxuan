@@ -1778,3 +1778,5 @@ button:active { transform: scale(.96); }
   animation: glow-pulse 6s ease-in-out infinite alternate;
 }
 @keyframes glow-pulse { from { opacity: .7; } to { opacity: 1; } }
+.scene { border-radius: 24px !important; overflow: hidden !important; }
+.scene::after { border-radius: 24px; }
