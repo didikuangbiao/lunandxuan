@@ -33,7 +33,6 @@ const labels = {
   snow: "冬日初雪",
 };
 const scene = computed(() => room.value.scene);
-const wide = computed(() => ["rain", "snow"].includes(scene.value));
 // Interior bounds (% of the original canvas), measured separately for each illustration.
 const frames = {
   autumn: [
@@ -224,7 +223,7 @@ onUnmounted(() => clearInterval(timer));
     role="dialog"
     aria-label="我们的小屋"
   >
-    <div class="stage" :data-weather="scene" :class="{ wide }">
+    <div class="stage" :data-weather="scene">
       <div :key="scene" class="painting"></div>
       <div
         v-if="scene !== 'autumn'"

@@ -7,6 +7,8 @@ import Sketch from "./Sketch.vue";
 import Companions from "./Companions.vue";
 import Play from "./Play.vue";
 import CharacterPreview from "./CharacterPreview.vue";
+import PhotoWall from "./PhotoWall.vue";
+import WishList from "./WishList.vue";
 const companions = ref<InstanceType<typeof Companions>>();
 const immersive = ref(false);
 const worldConfirm = ref(false);
@@ -44,11 +46,13 @@ const city = ref(localStorage.getItem("sky-city") || "");
 async function saveCity() {
   if (!city.value.trim()) return;
   const ok = await setCity(city.value.trim());
-  if (ok) home.send("city", { city: city.value.trim() }, "PUT");
-  home.toast(ok ? "城市已保存，环境跟着变啦" : "没找到这个城市，换个写法");
+  if (!ok) return home.toast("没找到这个城市，换个写法");
+  if (await home.send("city", { city: city.value.trim() }, "PUT"))
+    home.toast("城市已保存，环境跟着变啦");
 }
 const { live } = useVisit(() => "home");
-const night = computed(() => { const h = new Date().getHours(); return h >= 21 || h < 6; });
+const clockTick = ref(Date.now());
+const night = computed(() => { const h = new Date(clockTick.value).getHours(); return h >= 21 || h < 6; });
 const home = useHome();
 const inside = ref(false),
   artwork = ref(0);
@@ -120,7 +124,7 @@ const FORTUNES = [
   "宜：录一段声音日记",
 ];
 const fortune = computed(() => {
-  const d = new Date();
+  const d = new Date(clockTick.value);
   const seed = d.getFullYear() * 372 + (d.getMonth() + 1) * 31 + d.getDate();
   return FORTUNES[seed % FORTUNES.length];
 });
@@ -128,10 +132,36 @@ const meetIn = computed(() =>
   s.value.couple.meet ? days(s.value.couple.meet, s.value.today) : -1,
 );
 const celebrate = computed(() => {
+  void clockTick.value;
   if (!s.value.couple.start) return meetIn.value === 0;
   const d = days(s.value.today, s.value.couple.start) + 1;
   return d % 100 === 0 || meetIn.value === 0;
 });
+const presence = computed(() => {
+  void clockTick.value;
+  const other = s.value.users.find((u) => u.id !== s.value.me);
+  if (!other) return "";
+  if (live?.value?.online) return other.name + "正在陪你 💗";
+  const seen = other.last_seen;
+  if (!seen) return "";
+  const mins = Math.max(0, Math.floor((Date.now() / 1000 - seen) / 60));
+  if (mins < 2) return other.name + "刚刚来过 💗";
+  if (mins < 60) return other.name + " " + mins + " 分钟前来过";
+  if (mins < 1440) return other.name + " " + Math.floor(mins / 60) + " 小时前来过";
+  return other.name + " " + Math.floor(mins / 1440) + " 天前来过";
+});
+const perfectDay = computed(() => {
+  const moodUids = new Set(moods.value.map((m) => m.uid));
+  const diaryUids = new Set(diaries(s.value.today).map((d) => d.uid));
+  return (moodUids.has(1) && moodUids.has(2)) || (diaryUids.has(1) && diaryUids.has(2));
+});
+const shortcuts = [
+  { label: "偷偷想你", icon: "♡" },
+  { label: "双人卧室", icon: "🌙" },
+  { label: "我们的猫", icon: "🐱" },
+  { label: "爱情花园", icon: "🌻" },
+  { label: "指尖相遇", icon: "✨" },
+];
 const text = ref(""),
   token = ref(""),
   start = ref(""),
@@ -413,7 +443,7 @@ function doReact(uid: number, pose: string, selfPose?: string) {
 }
 async function tap(id: number) {
   if (id === s.value.me)
-    return window.setTimeout(() => show("心情天气"), 650);
+    return window.setTimeout(() => show("我的角色"), 650);
   show("互动");
 }
 async function interact(kind: string) {
@@ -517,8 +547,7 @@ async function logout() {
   if (
     confirm("确定退出当前设备吗？未绑定手机号时需要新邀请链接才能重新登录。")
   ) {
-    await home.send("logout");
-    location.replace("/");
+    if (await home.send("logout")) location.replace("/");
   }
 }
 function openNotice(section: string) {
@@ -544,6 +573,7 @@ async function onPush(event: MessageEvent) {
   if (event.data.type === "day-open") openNotice(event.data.section);
 }
 let timer = 0;
+let clockTimer = 0;
 function refresh() {
   if (!document.hidden && home.state && !home.busy) home.sync();
 }
@@ -559,6 +589,7 @@ onMounted(async () => {
     openNotice(section);
   }
   timer = window.setInterval(refresh, 20000);
+  clockTimer = window.setInterval(() => (clockTick.value = Date.now()), 60000);
   document.addEventListener("visibilitychange", refresh);
   window.addEventListener("online", refresh);
   window.addEventListener("focus", refresh);
@@ -574,6 +605,7 @@ watch(
 onUnmounted(() => {
   navigator.serviceWorker?.removeEventListener("message", onPush);
   clearInterval(timer);
+  clearInterval(clockTimer);
   document.removeEventListener("visibilitychange", refresh);
   window.removeEventListener("online", refresh);
   window.removeEventListener("focus", refresh);
@@ -615,7 +647,7 @@ onUnmounted(() => {
           aria-label="未读消息"
           @click="show('消息')"
         >
-          ✉ {{ s.alerts.length }}
+          <Sketch name="信封" /> {{ s.alerts.length }}
         </button>
         <small v-if="demo">{{ name(s.me) }} · 临时预览</small
         ><button class="icon" aria-label="设置" @click="show('设置')">
@@ -649,11 +681,13 @@ onUnmounted(() => {
             :me="s.me"
             :react="react"
             :online="live?.online"
-            :celebrate="celebrate"
+            :celebrate="celebrate || perfectDay"
             @tap="tap"
             @enter="immersive = true"
           />
-          <p class="fortune">🔮 今日一签 · {{ fortune }}</p>
+          <p v-if="presence" class="presence">{{ presence }}</p>
+          <p v-if="perfectDay" class="perfect">今天圆满了 🎉</p>
+          <p class="fortune"><Sketch name="星星" /> 今日一签 · {{ fortune }}</p>
           <button class="meet" @click="show('设置')">
             <template v-if="meetIn > 0">
               <span>距离下次见面</span>
@@ -679,17 +713,22 @@ onUnmounted(() => {
               class="turn-dot"
             ></span>
           </button>
-          <button @click="tap(3 - s.me)">
+          <button class="primary-action" @click="tap(3 - s.me)">
             <img src="./art/paws.png" alt="" />送个抱抱
           </button>
-          <button @click="tap(s.me)">
+          <button @click="show('心情天气')">
             <img src="./art/sun.png" alt="" />报个心情
           </button>
-          <button @click="show('时光胶囊')">💌 时光胶囊</button>
-          <button @click="show('猜拳奶茶')">✊ 猜拳奶茶</button>
-          <button @click="show('我们的回顾')">📖 我们的回顾</button>
+          <button class="secondary-action" @click="show('时光胶囊')"><Sketch name="信封" />时光胶囊</button>
+          <button class="secondary-action" @click="show('猜拳奶茶')"><Sketch name="拳头" />猜拳奶茶</button>
+          <button class="secondary-action" @click="show('我们的回顾')"><Sketch name="书" />我们的回顾</button>
           <button @click="companions?.open('声音日记')">
-            <Sketch name="相机" />声音日记
+            <Sketch name="麦克风" />声音日记
+          </button>
+        </div>
+        <div class="shortcuts">
+          <button v-for="sc in shortcuts" :key="sc.label" @click="companions?.open(sc.label)">
+            <span>{{ sc.icon }}</span>{{ sc.label }}
           </button>
         </div>
         <p class="note" v-for="m in moods.filter((m) => m.body)" :key="m.uid">
@@ -787,6 +826,10 @@ onUnmounted(() => {
           >
             <Sketch :name="tab" :filled="tab === filter" />{{ tab }}
           </button>
+        </div>
+        <div class="memory-entries">
+          <button @click="show('照片墙')">📷 照片墙</button>
+          <button @click="show('愿望清单')">🌠 愿望清单</button>
         </div>
         <template v-if="filter === '日历'">
           <section class="calendar">
@@ -908,7 +951,7 @@ onUnmounted(() => {
             :me="s.me"
             :react="react"
             :online="live?.online"
-            :celebrate="celebrate"
+            :celebrate="celebrate || perfectDay"
             @tap="tap"
           />
           <button class="world-exit" @click="immersive = false">回到今天 ✕</button>
@@ -982,6 +1025,12 @@ onUnmounted(() => {
               <template v-else-if="panel === '我们的回顾'">
                 <Play :life="s.life" :names="names" tab="review" />
               </template>
+              <template v-else-if="panel === '照片墙'"><PhotoWall /></template>
+              <template v-else-if="panel === '愿望清单'"><WishList /></template>
+              <template v-else-if="panel === '我的角色'">
+                <CharacterPreview />
+                <button class="primary" @click="show('心情天气')">报个心情</button>
+              </template>
               <template v-else-if="panel === '设置'">
                 <button class="alert-line" @click="show('账号与安全')">
                   账号与安全 <span>›</span>
@@ -1009,8 +1058,9 @@ onUnmounted(() => {
                 /></label>
                 <button class="primary" @click="saveCity">保存城市</button>
                 <PushSettings />
-                <CharacterPreview />
-                <p>
+                <button class="alert-line" @click="show('我的角色')">
+                  我的角色（选角与服装） <span>›</span>
+                </button>                <p>
                   点击自己的小动物设置心情，点击对方送出抱抱。所有日期按北京时间计算。
                 </p>
                 <button class="link" @click="logout">
@@ -1389,6 +1439,28 @@ onUnmounted(() => {
   text-align: center;
   font-size: 12px;
   padding: 16px 0 calc(12px + env(safe-area-inset-bottom));
+}
+.presence { text-align: center; margin: 8px 0 0; font-weight: 800; color: #b94f40; }
+.perfect {
+  text-align: center; margin: 8px auto 0; width: fit-content;
+  padding: 6px 18px; border-radius: 999px; font-weight: 900; color: #fff;
+  background: linear-gradient(90deg, #e07a5f, #b94f40);
+  box-shadow: 0 6px 16px #b94f4055;
+  animation: perfect-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes perfect-pop { from { transform: scale(0.6); opacity: 0; } }
+.shortcuts { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 10px; scrollbar-width: none; }
+.shortcuts::-webkit-scrollbar { display: none; }
+.shortcuts button {
+  flex: none; display: grid; gap: 4px; justify-items: center;
+  padding: 12px 16px; border-radius: 20px; font-weight: 800;
+  background: #fff8ee; border: 1.5px solid #e3c9ae; color: #6b4f3a;
+}
+.shortcuts span { font-size: 22px; }
+.memory-entries { display: flex; gap: 10px; margin: 10px 0; }
+.memory-entries button {
+  flex: 1; padding: 13px; border-radius: 18px; font-weight: 900;
+  background: #fff8ee; border: 1.5px solid #e3c9ae; color: #6b4f3a;
 }
 .filing a {
   color: #765847;

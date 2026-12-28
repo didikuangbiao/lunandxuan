@@ -67,6 +67,7 @@ def digest(token):
 def connect():
     db = sqlite3.connect(dbfile, timeout=10, check_same_thread=False)
     db.row_factory = sqlite3.Row
+    db.execute("PRAGMA busy_timeout=5000")
     return db
 
 
@@ -153,6 +154,9 @@ def auth(request: Request):
                 "请重新登录",
                 401,
             )
+            db.execute(
+                "UPDATE users SET last_seen=? WHERE id=?", (now(), row["uid"])
+            )
         yield db, row[0]
 
 
@@ -218,16 +222,65 @@ def disable_push(request: Request, user=AUTH):
     db.execute("DELETE FROM push_subscriptions WHERE device=?", (request.state.device,))
 
 
+
+DAILY_QUESTIONS = [
+    "今天有什么小事让你想起我？", "最近一次偷偷笑，是因为什么？",
+    "如果今晚能一起吃一顿饭，你想吃什么？", "你最喜欢我哪一个小习惯？",
+    "异地最难熬的时刻，你是怎么撑过去的？", "下次见面，你最想先做什么？",
+    "我做过什么让你觉得很被爱？", "你手机里最舍不得删的一张照片是什么？",
+    "如果能瞬间移动到我身边一小时，你想干嘛？", "最近有什么烦恼想让我分担？",
+    "你希望我们老了以后还一起做什么？", "哪首歌一听就会想起我？",
+    "你觉得我们最默契的一件事是什么？", "今天的你，需要一个抱抱还是奶茶？",
+    "有什么话你一直想当面告诉我？", "你理想中的周末二人世界是什么样？",
+    "我哪句话让你记到现在？", "如果给我们的故事起个标题，会叫什么？",
+    "你最想和我一起去的城市是哪里？", "最近学到了什么新东西想教我？",
+    "你难过的时候，希望我怎么做？", "我们之间最搞笑的一次误会是什么？",
+    "你觉得我最可爱的瞬间是什么时候？", "如果明天放假一天，你想怎么安排我们？",
+    "有什么小愿望希望我帮你实现？", "你最珍惜我们哪一段回忆？",
+    "今天夸我一句吧，你想夸什么？", "你希望我们的家是什么样子？",
+    "哪一刻让你确定就是我了？", "睡前最后一个念头，今晚会是什么？",
+]
+
+
+def daily_question(db, stamp):
+    """每天 09:00 后首次 snapshot 生成今日一问（uid=0、blind=1 两人都答）。"""
+    dt = datetime.fromtimestamp(stamp, zone)
+    if dt.hour < 9:
+        return
+    day = dt.date().isoformat()
+    used = {r[0] for r in db.execute("SELECT body FROM questions")}
+    start = dt.date().toordinal() % len(DAILY_QUESTIONS)
+    body = next(
+        (DAILY_QUESTIONS[(start + i) % len(DAILY_QUESTIONS)]
+         for i in range(len(DAILY_QUESTIONS))
+         if DAILY_QUESTIONS[(start + i) % len(DAILY_QUESTIONS)] not in used),
+        DAILY_QUESTIONS[start],
+    )
+    try:
+        cur = db.execute(
+            """INSERT INTO questions(uid,day,body,blind)
+            SELECT 0,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM questions WHERE day=?)""",
+            (day, body, day),
+        )
+    except sqlite3.OperationalError:
+        return
+    if cur.rowcount:
+        qid = cur.lastrowid
+        for uid in (1, 2):
+            push.notify(db, uid, "question", stamp, "q" + str(qid))
+
 def snapshot(db, u):
     stamp = now()
+    daily_question(db, stamp)
 
     def rows(sql, *args):
         return [dict(r) for r in db.execute(sql, args)]
 
-    questions = rows("SELECT * FROM questions ORDER BY id DESC")
+    questions = rows("SELECT * FROM questions ORDER BY id DESC LIMIT 300")
     answers = rows(
         """SELECT a.* FROM answers a JOIN questions q ON q.id=a.qid
-        WHERE a.uid=? OR q.status='done' ORDER BY a.uid""",
+        WHERE q.id IN (SELECT id FROM questions ORDER BY id DESC LIMIT 300)
+        AND (a.uid=? OR q.status='done') ORDER BY a.uid""",
         u,
     )
     grouped = {}
@@ -240,15 +293,15 @@ def snapshot(db, u):
         "now": stamp,
         "today": today(),
         "couple": rows("SELECT * FROM couples")[0],
-        "users": rows("SELECT id,name,animal,city,outfit FROM users ORDER BY id"),
+        "users": rows("SELECT id,name,animal,city,outfit,last_seen FROM users ORDER BY id"),
         "alerts": rows(
             "SELECT id,kind,at FROM alerts WHERE uid=? ORDER BY id DESC LIMIT 100", u
         ),
-        "diaries": rows("SELECT uid,day,body,photo FROM diaries"),
-        "moods": rows("SELECT * FROM moods"),
+        "diaries": rows("SELECT uid,day,body,photo FROM diaries ORDER BY day DESC LIMIT 300"),
+        "moods": rows("SELECT * FROM moods ORDER BY day DESC LIMIT 300"),
         "questions": questions,
         "letters": rows(
-            "SELECT * FROM letters WHERE uid=? OR due<=? ORDER BY due DESC", u, stamp
+            "SELECT * FROM letters WHERE uid=? OR due<=? ORDER BY due DESC LIMIT 300", u, stamp
         ),
         "events": rows(
             """SELECT * FROM interactions WHERE status='pending' OR
@@ -260,6 +313,7 @@ def snapshot(db, u):
             r[0] for r in db.execute("SELECT item FROM favorites WHERE uid=?", (u,))
         ],
         "categories": list(bank),
+        "wishList": rows("SELECT * FROM wish_list ORDER BY done, id DESC"),
         "life": companions.snapshot(db, u, datetime.fromtimestamp(stamp, zone)),
         "room": studio.snapshot(db, datetime.fromtimestamp(stamp, zone)),
     }
@@ -323,6 +377,7 @@ def weather(lat: float, lon: float, user=AUTH):
     import time as _time
     import urllib.request
 
+    check(-90 <= lat <= 90 and -180 <= lon <= 180, "坐标无效")
     key = (round(lat, 2), round(lon, 2))
     hit = _weather_cache.get(key)
     if hit and _time.time() - hit[0] < 1800:
@@ -331,12 +386,15 @@ def weather(lat: float, lon: float, user=AUTH):
         "https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
         "&current=weather_code,temperature_2m" % (lat, lon)
     )
-    with urllib.request.urlopen(url, timeout=10) as r:
-        data = _json.loads(r.read())
-    out = {
-        "code": data["current"]["weather_code"],
-        "temp": round(data["current"]["temperature_2m"]),
-    }
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            data = _json.loads(r.read())
+        out = {
+            "code": data["current"]["weather_code"],
+            "temp": round(data["current"]["temperature_2m"]),
+        }
+    except Exception:
+        return JSONResponse({"detail": "天气服务暂时不可用"}, 502)
     _weather_cache[key] = (_time.time(), out)
     return out
 
@@ -525,6 +583,8 @@ def read(key: int, user=AUTH):
 @app.post("/api/hug")
 def hug(user=AUTH):
     db, u = user
+    if push.throttled(u, "hug"):
+        return
     db.execute("INSERT INTO interactions(uid,status) VALUES(?,'hug')", (u,))
     push.enqueue(
         db,
@@ -543,6 +603,8 @@ class Interact(BaseModel):
 def interact(data: Interact, user=AUTH):
     check(data.kind in ("pat", "kiss"), "没有这个互动")
     db, u = user
+    if push.throttled(u, data.kind):
+        return
     db.execute("INSERT INTO interactions(uid,status) VALUES(?,?)", (u, data.kind))
     push.enqueue(
         db,

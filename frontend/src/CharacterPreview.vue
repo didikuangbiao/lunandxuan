@@ -43,13 +43,13 @@ const myOutfit = computed(
   () => home.state?.users.find((u) => u.id === home.state?.me)?.outfit || "",
 );
 async function pickOutfit(id: string) {
-  await home.send("outfit", { outfit: id }, "PUT");
-  home.toast(id ? "戴好啦" : "摘掉啦");
+  if (await home.send("outfit", { outfit: id }, "PUT"))
+    home.toast(id ? "戴好啦" : "摘掉啦");
 }
 async function pick(id: string) {
   if (id === mine.value) return;
-  await home.send("character", { animal: id }, "PUT");
-  home.toast("换好啦，你现在是" + characters[id].name);
+  if (await home.send("character", { animal: id }, "PUT"))
+    home.toast("换好啦，你现在是" + characters[id].name);
 }
 let timer = 0;
 onMounted(() => {

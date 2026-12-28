@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { useHome } from "./store";
 import { shift } from "./date";
 import { ritual } from "./life";
+import Sketch from "./Sketch.vue";
 defineEmits<{ exit: [] }>();
 const home = useHome(),
   s = computed(() => home.state!),
@@ -31,6 +32,9 @@ const anniversaries = computed(() => {
   }
   return list.reverse();
 });
+const slots = computed(() =>
+  Math.max(16, Math.ceil((s.value.life.flowers.length + 1) / 4) * 4),
+);
 const bloomed = (f: any) => f.day || f.water >= 2 || s.value.now - f.at >= 172800;
 async function tapFlower(f: any) {
   if (f.day) selected.value = f.day;
@@ -41,12 +45,12 @@ async function tapFlower(f: any) {
   <Teleport to="body">
     <div class="farm">
       <header>
-        <h2>🌻 爱情花园</h2>
+        <h2><Sketch name="花" /> 爱情花园</h2>
         <button class="exit" @click="$emit('exit')">回到小屋 ✕</button>
       </header>
-      <p class="hint">选种子，点空地种下；点花浇水，两天开花</p>
+      <p class="hint">选种子，点空地种下；点花浇水，两天开花（已种 {{ s.life.flowers.length }} 朵{{ s.life.flowers.length >= 16 ? "，花园已扩建" : "" }}）</p>
       <div class="plots">
-        <div v-for="i in 16" :key="i" class="plot">
+        <div v-for="i in slots" :key="i" class="plot">
           <template v-if="s.life.flowers[i - 1]">
             <button class="flower" @click="tapFlower(s.life.flowers[i - 1])">
               <svg viewBox="0 0 80 100">

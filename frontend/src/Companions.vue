@@ -45,9 +45,9 @@ const styles = computed(() =>
     ? ["收起", "星星", "杯子", "绿植"]
     : ["原色", "条纹莓红", "松柏绿", "丁香紫"],
 );
-function change(style: number) {
+async function change(style: number) {
   const slot = decor.value;
-  home.send(
+  if (await home.send(
     "decor",
     {
       slot,
@@ -55,7 +55,7 @@ function change(style: number) {
       x: life.value.decorations.find((d) => d.slot === slot)?.x ?? 0.5,
     },
     "PUT",
-  );
+  )) home.toast("布置好啦");
 }
 const age = computed(() =>
   Math.floor((s.value.now - (life.value.born || s.value.now)) / 86400),

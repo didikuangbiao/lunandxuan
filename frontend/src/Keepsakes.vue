@@ -63,9 +63,10 @@ async function send() {
     format.value = "文字";
   }
 }
-function remove(k: Keepsake) {
+async function remove(k: Keepsake) {
   if (confirm("确定删除吗？双方都将无法再查看，收藏也会移除。"))
-    home.send("keepsakes/" + k.id, undefined, "DELETE");
+    if (await home.send("keepsakes/" + k.id, undefined, "DELETE"))
+      home.toast("已删除");
 }
 const transcribing = ref(0);
 async function transcribe(k: Keepsake) {

@@ -1,20 +1,26 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onUnmounted, ref } from "vue";
+import { useHome } from "./store";
+const home = useHome();
+let sharedCtx: AudioContext | undefined;
+function audioCtx() { sharedCtx ??= new AudioContext(); return sharedCtx; }
 const props = defineProps<{ src: string }>();
 const emit = defineEmits<{ ended: [] }>();
 const bars = ref<number[]>(Array(36).fill(0.25));
 const playing = ref(false);
 const progress = ref(0);
 const duration = ref(0);
-let ctx: AudioContext | undefined;
 let buffer: AudioBuffer | undefined;
 let source: AudioBufferSourceNode | undefined;
 let startedAt = 0;
 let offset = 0;
 let raf = 0;
+const loading = ref(false);
 async function load() {
+  if (loading.value) return false;
+  loading.value = true;
   try {
-    ctx ??= new AudioContext();
+    const ctx = audioCtx();
     const r = await fetch(props.src, { credentials: "include" });
     buffer = await ctx.decodeAudioData(await r.arrayBuffer());
     duration.value = buffer.duration;
@@ -26,11 +32,17 @@ async function load() {
         peak = Math.max(peak, Math.abs(data[i * step + j] || 0));
       return Math.max(0.12, Math.min(1, peak * 1.6));
     });
-  } catch {}
+    return true;
+  } catch {
+    home.toast("录音加载失败，请检查网络再试");
+    return false;
+  } finally {
+    loading.value = false;
+  }
 }
-onMounted(load);
 function tick() {
-  if (!playing.value || !ctx) return;
+  if (!playing.value) return;
+  const ctx = audioCtx();
   progress.value = Math.min(duration.value, offset + ctx.currentTime - startedAt);
   raf = requestAnimationFrame(tick);
 }
@@ -42,8 +54,9 @@ async function toggle() {
     cancelAnimationFrame(raf);
     return;
   }
-  if (!buffer) await load();
-  if (!ctx || !buffer) return;
+  if (!buffer && !(await load())) return;
+  if (!buffer) return;
+  const ctx = audioCtx();
   await ctx.resume();
   source = ctx.createBufferSource();
   source.buffer = buffer;
@@ -62,13 +75,14 @@ async function toggle() {
   source.start(0, offset);
   tick();
 }
+onUnmounted(() => { cancelAnimationFrame(raf); try { source?.stop(); } catch {} });
 const fmt = (s: number) =>
   Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 </script>
 <template>
   <div class="wave">
     <button class="wave-btn" @click="toggle" :aria-label="playing ? '暂停' : '播放'">
-      {{ playing ? "❚❚" : "▶" }}
+      {{ loading ? "…" : playing ? "❚❚" : "▶" }}
     </button>
     <div class="wave-bars" aria-hidden="true">
       <i

@@ -10,6 +10,11 @@ from fastapi import Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 
+_whisper = None
+_whisper_lock = Lock()
+_transcribe_lock = Lock()
+
+
 def require(condition, msg="操作无效", status=400):
     if not condition:
         raise HTTPException(status, msg)
@@ -132,6 +137,13 @@ def snapshot(db, u, dt):
         return [dict(r) for r in db.execute(sql, args)]
 
     stamp = int(dt.timestamp())
+    for cap in db.execute(
+        "SELECT id,uid FROM capsules WHERE due<=? AND opened=0", (stamp,)
+    ).fetchall():
+        if db.execute(
+            "UPDATE capsules SET opened=1 WHERE id=? AND opened=0", (cap["id"],)
+        ).rowcount:
+            push.notify(db, 3 - cap["uid"], "capsule", stamp, "c" + str(cap["id"]))
     day = dt.date().isoformat()
     house = rows("SELECT * FROM cottage")[0]
     nights = rows(
@@ -170,7 +182,7 @@ def snapshot(db, u, dt):
         ),
         rps=rows("SELECT * FROM rps ORDER BY id DESC LIMIT 40"),
         keepsakes=rows(
-            "SELECT id,uid,kind,spot,body,at,due,seen,mime,transcript FROM keepsakes WHERE uid=? OR due<=? ORDER BY id DESC",
+            "SELECT id,uid,kind,spot,body,at,due,seen,mime,transcript FROM keepsakes WHERE uid=? OR due<=? ORDER BY id DESC LIMIT 300",
             u,
             stamp,
         ),
@@ -298,19 +310,54 @@ def register(app, auth, now, zone, clean_photo):
         body = str(data.get("body", "")).strip()[:2000]
         due = int(data.get("due", 0))
         require(body and due > now(), "写点什么，并选未来的日期")
+        if push.throttled(u, "capsule"):
+            return
         db.execute(
             "INSERT INTO capsules(uid,body,at,due) VALUES(?,?,?,?)",
             (u, body, now(), due),
         )
-        push.enqueue(db, 3 - u, "capsule", now(), "c" + str(due))
+        push.enqueue(db, u, "capsule", now(), "c" + str(due))
 
     @app.post("/api/rps")
     def rps(data: dict, user=auth):
         db, u = user
         choice = int(data.get("choice", -1))
         require(choice in (0, 1, 2), "出拳无效")
+        if push.throttled(u, "rps"):
+            return
         db.execute("INSERT INTO rps(uid,choice,at) VALUES(?,?,?)", (u, choice, now()))
         push.enqueue(db, 3 - u, "rps", now(), "r" + str(now()))
+
+    @app.post("/api/wish-list")
+    def wish_add(data: dict, user=auth):
+        db, u = user
+        body = str(data.get("body", "")).strip()[:200]
+        require(body, "写下想一起做的事")
+        db.execute(
+            "INSERT INTO wish_list(uid,body,done,at) VALUES(?,?,0,?)",
+            (u, body, now()),
+        )
+
+    @app.put("/api/wish-list/{key}")
+    def wish_toggle(key: int, data: dict, user=auth):
+        db, u = user
+        done = 1 if data.get("done") else 0
+        require(
+            db.execute(
+                "UPDATE wish_list SET done=? WHERE id=?", (done, key)
+            ).rowcount,
+            "愿望不存在",
+            404,
+        )
+
+    @app.delete("/api/wish-list/{key}")
+    def wish_delete(key: int, user=auth):
+        db, u = user
+        require(
+            db.execute("DELETE FROM wish_list WHERE id=?", (key,)).rowcount,
+            "愿望不存在",
+            404,
+        )
 
     @app.post("/api/keepsakes")
     def save(
@@ -370,26 +417,35 @@ def register(app, auth, now, zone, clean_photo):
             return {"transcript": row["transcript"]}
         import io
 
-        from faster_whisper import WhisperModel
-
         global _whisper
-        try:
+        # Serialize transcription: one at a time, avoids OOM on the 2 GiB box.
+        with _transcribe_lock:
+            cached = db.execute(
+                "SELECT transcript FROM keepsakes WHERE id=?", (key,)
+            ).fetchone()
+            if cached and cached["transcript"]:
+                return {"transcript": cached["transcript"]}
             model = _whisper
-        except NameError:
-            model = _whisper = WhisperModel("small", device="cpu", compute_type="int8", download_root="/data/whisper", local_files_only=True)
-        segments, _ = model.transcribe(
-            io.BytesIO(row["media"]), language="zh", vad_filter=True, initial_prompt="以下是简体中文的普通话录音。"
-        )
-        text = "".join(s.text for s in segments).strip()
-        try:
-            from zhconv import convert
+            if model is None:
+                with _whisper_lock:
+                    if _whisper is None:
+                        from faster_whisper import WhisperModel
 
-            text = convert(text, "zh-cn")
-        except Exception:
-            pass
-        require(text, "没听清，再录一次试试")
-        db.execute("UPDATE keepsakes SET transcript=? WHERE id=?", (text, key))
-        return {"transcript": text}
+                        _whisper = WhisperModel("small", device="cpu", compute_type="int8", download_root="/data/whisper", local_files_only=True)
+                    model = _whisper
+            segments, _ = model.transcribe(
+                io.BytesIO(row["media"]), language="zh", vad_filter=True, initial_prompt="以下是简体中文的普通话录音。"
+            )
+            text = "".join(s.text for s in segments).strip()
+            try:
+                from zhconv import convert
+
+                text = convert(text, "zh-cn")
+            except Exception:
+                pass
+            require(text, "没听清，再录一次试试")
+            db.execute("UPDATE keepsakes SET transcript=? WHERE id=?", (text, key))
+            return {"transcript": text}
 
     @app.put("/api/keepsakes/{key}")
     def seen(key: int, user=auth):

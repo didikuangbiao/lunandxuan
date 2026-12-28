@@ -30,13 +30,14 @@ export type State = {
   now: number;
   today: string;
   couple: { start: string | null; meet: string | null };
-  users: { id: number; name: string; animal?: string; city?: string; outfit?: string }[];
+  users: { id: number; name: string; animal?: string; city?: string; outfit?: string; last_seen?: number | null }[];
   diaries: Diary[];
   moods: Mood[];
   questions: Question[];
   letters: Letter[];
   events: Interaction[];
   favorites: string[];
+  wishList: { id: number; uid: number; body: string; done: number; at: number }[];
   categories: string[];
 };
 export async function api(path: string, method = "GET", body?: unknown) {
@@ -123,7 +124,7 @@ export const useHome = defineStore("home", () => {
     }
   }
   async function send(path: string, body?: unknown, method = "POST") {
-    if (busy.value) return false;
+    if (busy.value) { toast("稍等一下"); return false; }
     busy.value = true;
     try {
       await api(path, method, body);

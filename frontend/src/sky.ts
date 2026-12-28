@@ -55,6 +55,13 @@ const CITY_COORDS: Record<string, [number, number]> = {
 export function cityCoords(name: string) {
   return CITY_COORDS[name.replace(/市$/, "")];
 }
+const store = {
+  get(k: string) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k: string, v: string) { try { localStorage.setItem(k, v); } catch {} },
+};
+let skyTimer = 0;
+let skyRefs = 0;
+let skyStarted = false;
 const sharedSky = ref<Sky>({
   phase: "day",
   weather: "clear",
@@ -64,7 +71,6 @@ const sharedSky = ref<Sky>({
 });
 export function useSky() {
   const sky = sharedSky;
-  let timer = 0;
   function tick(weather?: Sky["weather"]) {
     const now = new Date();
     const h = now.getHours() + now.getMinutes() / 60;
@@ -94,7 +100,7 @@ export function useSky() {
       if (temp <= 0) w = "snow";
       tick(w);
       sky.value.temp = temp;
-      localStorage.setItem(
+      store.set(
         "sky-weather",
         JSON.stringify({ w: sky.value.weather, at: Date.now() }),
       );
@@ -103,19 +109,22 @@ export function useSky() {
     }
   }
   onMounted(() => {
+    skyRefs++;
     tick();
-    timer = window.setInterval(() => tick(), 60000);
+    if (!skyTimer) skyTimer = window.setInterval(() => tick(), 60000);
+    if (skyStarted) return;
+    skyStarted = true;
     try {
-      const cached = JSON.parse(localStorage.getItem("sky-weather") || "null");
+      const cached = JSON.parse(store.get("sky-weather") || "null");
       if (cached && Date.now() - cached.at < 1800000) tick(cached.w);
     } catch {}
-    const city = localStorage.getItem("sky-city");
+    const city = store.get("sky-city");
     if (city) { sky.value.city = city; setCity(city); }
   });
   async function setCity(name: string) {
     const local = cityCoords(name);
     if (local) {
-      localStorage.setItem("sky-city", name);
+      store.set("sky-city", name);
       sky.value.city = name;
       await fetchWeather(local[0], local[1]);
       return true;
@@ -128,7 +137,7 @@ export function useSky() {
       const j = await r.json();
       const hit = j.results?.[0];
       if (!hit) return false;
-      localStorage.setItem("sky-city", name);
+      store.set("sky-city", name);
       sky.value.city = name;
       await fetchWeather(hit.latitude, hit.longitude);
       return true;
@@ -136,6 +145,9 @@ export function useSky() {
       return false;
     }
   }
-  onUnmounted(() => clearInterval(timer));
+  onUnmounted(() => {
+    skyRefs = Math.max(0, skyRefs - 1);
+    if (skyRefs === 0) { clearInterval(skyTimer); skyTimer = 0; skyStarted = false; }
+  });
   return { sky, setCity };
 }

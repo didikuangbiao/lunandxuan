@@ -14,9 +14,10 @@ const due = ref("");
 async function bury() {
   if (!body.value.trim() || !due.value) return home.toast("写点什么，并选日期");
   const ts = Math.floor(new Date(due.value + "T09:00:00").getTime() / 1000);
-  await home.send("capsule", { body: body.value.trim(), due: ts });
-  body.value = "";
-  home.toast("胶囊埋好啦，到日子才能打开");
+  if (await home.send("capsule", { body: body.value.trim(), due: ts })) {
+    body.value = "";
+    home.toast("胶囊埋好啦，到日子才能打开");
+  }
 }
 const fmt = (ts: number) =>
   new Date(ts * 1000).toLocaleDateString("zh-CN", {
@@ -56,8 +57,7 @@ const waiting = computed(
   () => rounds.value[0] && rounds.value[0].mine !== undefined && rounds.value[0].theirs === undefined,
 );
 async function play(choice: number) {
-  await home.send("rps", { choice });
-  home.toast("出拳啦，等对方");
+  if (await home.send("rps", { choice })) home.toast("出拳啦，等对方");
 }
 
 // 年度回顾
@@ -72,6 +72,67 @@ const stats = computed(() => {
     { label: "抱抱与互动", value: s?.alerts?.length || 0 },
   ];
 });
+
+// 月度回顾长图
+const posterImg = ref("");
+function makePoster() {
+  const s = home.state;
+  if (!s) return;
+  const month = s.today.slice(0, 7);
+  const inMonth = (d?: string | null) => !!d && d.startsWith(month);
+  const tsInMonth = (ts: number) =>
+    new Date(ts * 1000).toISOString().slice(0, 7) === month ||
+    new Date(ts * 1000).toLocaleDateString("sv-SE").startsWith(month);
+  const loveDays = s.couple.start
+    ? Math.floor((Date.parse(s.today) - Date.parse(s.couple.start)) / 86400000) + 1
+    : 0;
+  const rows: [string, number][] = [
+    ["相爱天数", loveDays],
+    ["本月日记", s.diaries.filter((d) => inMonth(d.day)).length],
+    ["本月心情", s.moods.filter((m) => inMonth(m.day)).length],
+    ["本月问答", s.questions.filter((q) => inMonth(q.day)).length],
+    ["本月照片", s.diaries.filter((d) => inMonth(d.day) && d.photo).length],
+    ["声音日记", props.life?.keepsakes.filter((k) => k.mime?.startsWith("audio") && tsInMonth(k.at)).length || 0],
+    ["种下的花", props.life?.flowers.length || 0],
+    ["猜拳局数", rounds.value.filter((r) => r.result).length],
+  ];
+  const W = 750, H = 1180;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d")!;
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, "#fff3e0"); grad.addColorStop(1, "#ffe0d6");
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#b94f40";
+  ctx.font = "900 64px sans-serif";
+  ctx.fillText("同一天", W / 2, 130);
+  ctx.fillStyle = "#6b4f3a";
+  ctx.font = "700 36px sans-serif";
+  const [y, m] = month.split("-");
+  ctx.fillText(y + " 年 " + Number(m) + " 月 · 我们的回顾", W / 2, 195);
+  ctx.font = "40px sans-serif";
+  ctx.fillText("💗", W / 2, 265);
+  rows.forEach(([label, value], i) => {
+    const col = i % 2, row = Math.floor(i / 2);
+    const x = 70 + col * 330, yy = 330 + row * 185;
+    ctx.fillStyle = "#fffaf2";
+    ctx.beginPath(); ctx.roundRect(x, yy, 290, 150, 28); ctx.fill();
+    ctx.fillStyle = "#b94f40";
+    ctx.font = "900 58px sans-serif";
+    ctx.fillText(String(value), x + 145, yy + 78);
+    ctx.fillStyle = "#896d5b";
+    ctx.font = "700 30px sans-serif";
+    ctx.fillText(label, x + 145, yy + 122);
+  });
+  ctx.fillStyle = "#6b4f3a";
+  ctx.font = "700 32px sans-serif";
+  ctx.fillText(props.names.join(" ♡ "), W / 2, H - 90);
+  ctx.font = "26px sans-serif";
+  ctx.fillStyle = "#a07a5f";
+  ctx.fillText("每一天，都和你在一起", W / 2, H - 45);
+  posterImg.value = cv.toDataURL("image/png");
+}
 </script>
 
 <template>
@@ -108,6 +169,12 @@ const stats = computed(() => {
           <span>{{ s.label }}</span>
         </div>
       </div>
+      <button class="primary" @click="makePoster">生成本月回顾长图</button>
+      <template v-if="posterImg">
+        <img :src="posterImg" alt="月度回顾长图" class="poster" />
+        <a :href="posterImg" class="primary" download="同一天-月度回顾.png">下载长图</a>
+        <p class="muted">也可以长按图片保存</p>
+      </template>
       <p class="muted">每一天都在攒，到了年底这里会变成你们的年度长图。</p>
     </div>
   </section>
@@ -141,4 +208,5 @@ textarea, input[type="date"] {
 }
 .stats strong { font-size: 28px; color: #b94f40; }
 .muted { color: #896d5b; }
+.poster { width: 100%; border-radius: 18px; }
 </style>

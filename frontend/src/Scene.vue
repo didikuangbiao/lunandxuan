@@ -155,7 +155,7 @@ async function askCity() {
   const name = window.prompt("输入你所在的城市（只存在你的手机里，不获取定位）", localStorage.getItem("sky-city") || "");
   if (name?.trim()) {
     const ok = await setCity(name.trim());
-    if (ok) home.send("city", { city: name.trim() }, "PUT");
+    if (ok) await home.send("city", { city: name.trim() }, "PUT");
     else window.alert("没找到这个城市，换个写法试试");
   }
 }
@@ -192,7 +192,7 @@ function onTap(id: number) {
     >
       <i class="cloud c1"></i><i class="cloud c2"></i><i class="cloud c3"></i>
     </div>
-    <button class="enter-world" @click.stop="$emit('enter')" aria-label="进入我们的世界">⛶</button>
+    <button class="enter-world" @click.stop="$emit('enter')" aria-label="进入我们的世界"><Sketch name="全屏" /></button>
     <button class="sky-label" @click.stop="askCity">
       {{ sky.city ? sky.city + " " : "" }}{{ sky.label
       }}{{ sky.temp !== undefined ? " " + sky.temp + "°" : "" }}

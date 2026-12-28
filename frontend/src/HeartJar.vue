@@ -37,7 +37,12 @@ function heartPath(ctx: CanvasRenderingContext2D, r: number) {
   ctx.bezierCurveTo(r * 0.95, -r * 0.95, r * 1.25, r * 0.1, 0, r * 0.85);
   ctx.closePath();
 }
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number | number[]) {
+  if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, r as any);
+  else ctx.rect(x, y, w, h);
+}
 function frame() {
+  if (document.hidden) return;
   const cv = canvas.value;
   if (!cv) return;
   const ctx = cv.getContext("2d")!;
@@ -79,7 +84,7 @@ function frame() {
     }
   // glass back tint
   ctx.beginPath();
-  ctx.roundRect(left - 8, neck, right - left + 16, floor - neck + 14, [18, 18, 44, 44]);
+  rr(ctx,left - 8, neck, right - left + 16, floor - neck + 14, [18, 18, 44, 44]);
   ctx.fillStyle = "rgba(255,240,230,0.35)";
   ctx.fill();
   for (const h of hearts) {
@@ -104,7 +109,7 @@ function frame() {
   }
   // glass front: rim, walls, highlight
   ctx.beginPath();
-  ctx.roundRect(left - 8, neck, right - left + 16, floor - neck + 14, [18, 18, 44, 44]);
+  rr(ctx,left - 8, neck, right - left + 16, floor - neck + 14, [18, 18, 44, 44]);
   ctx.strokeStyle = "rgba(190,140,100,0.85)";
   ctx.lineWidth = 3;
   ctx.stroke();
@@ -119,7 +124,7 @@ function frame() {
   ctx.strokeStyle = "rgba(190,140,100,0.9)";
   ctx.stroke();
   ctx.beginPath();
-  ctx.roundRect(W / 2 - 42, 12, 84, 26, 10);
+  rr(ctx,W / 2 - 42, 12, 84, 26, 10);
   ctx.fillStyle = "rgba(255,248,240,0.5)";
   ctx.fill();
   ctx.strokeStyle = "rgba(190,140,100,0.9)";
@@ -130,12 +135,16 @@ function frame() {
   grad.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.roundRect(left + 6, neck + 14, 34, floor - neck - 30, 17);
+  rr(ctx,left + 6, neck + 14, 34, floor - neck - 30, 17);
   ctx.fill();
   raf = requestAnimationFrame(frame);
 }
-onMounted(() => { sync(props.count); frame(); });
-onUnmounted(() => cancelAnimationFrame(raf));
+function onVis() {
+  if (document.hidden) cancelAnimationFrame(raf);
+  else { cancelAnimationFrame(raf); frame(); }
+}
+onMounted(() => { sync(props.count); frame(); document.addEventListener("visibilitychange", onVis); });
+onUnmounted(() => { cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVis); });
 </script>
 <template>
   <canvas ref="canvas" class="heart-jar" :style="{ width: W + 'px', height: Hh + 'px' }"></canvas>
