@@ -10,6 +10,11 @@ from fastapi import Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 
+_whisper = None
+_whisper_lock = Lock()
+_transcribe_lock = Lock()
+
+
 def require(condition, msg="操作无效", status=400):
     if not condition:
         raise HTTPException(status, msg)
@@ -132,6 +137,13 @@ def snapshot(db, u, dt):
         return [dict(r) for r in db.execute(sql, args)]
 
     stamp = int(dt.timestamp())
+    for cap in db.execute(
+        "SELECT id,uid FROM capsules WHERE due<=? AND opened=0", (stamp,)
+    ).fetchall():
+        if db.execute(
+            "UPDATE capsules SET opened=1 WHERE id=? AND opened=0", (cap["id"],)
+        ).rowcount:
+            push.notify(db, 3 - cap["uid"], "capsule", stamp, "c" + str(cap["id"]))
     day = dt.date().isoformat()
     house = rows("SELECT * FROM cottage")[0]
     nights = rows(
@@ -164,8 +176,13 @@ def snapshot(db, u, dt):
         decorations=rows("SELECT * FROM decorations"),
         care=rows("SELECT * FROM care ORDER BY id DESC LIMIT 80"),
         flowers=rows("SELECT * FROM flowers ORDER BY id DESC"),
+        capsules=rows(
+            "SELECT id,uid,at,due,opened,CASE WHEN due<=? THEN body ELSE '' END AS body FROM capsules ORDER BY due",
+            stamp,
+        ),
+        rps=rows("SELECT * FROM rps ORDER BY id DESC LIMIT 40"),
         keepsakes=rows(
-            "SELECT id,uid,kind,spot,body,at,due,seen,mime FROM keepsakes WHERE uid=? OR due<=? ORDER BY id DESC",
+            "SELECT id,uid,kind,spot,body,at,due,seen,mime,transcript FROM keepsakes WHERE uid=? OR due<=? ORDER BY id DESC LIMIT 300",
             u,
             stamp,
         ),
@@ -286,6 +303,100 @@ def register(app, auth, now, zone, clean_photo):
                 db.execute("UPDATE cottage SET outfit=?", (r.value,))
             db.execute("INSERT INTO care(uid,action,at) VALUES(?,?,?)", (u, a, t))
 
+
+    @app.post("/api/capsule")
+    def capsule(data: dict, user=auth):
+        db, u = user
+        body = str(data.get("body", "")).strip()[:2000]
+        due = int(data.get("due", 0))
+        require(body and due > now(), "写点什么，并选未来的日期")
+        if push.throttled(u, "capsule"):
+            return
+        db.execute(
+            "INSERT INTO capsules(uid,body,at,due) VALUES(?,?,?,?)",
+            (u, body, now(), due),
+        )
+        push.enqueue(db, u, "capsule", now(), "c" + str(due))
+
+    @app.post("/api/rps")
+    def rps(data: dict, user=auth):
+        db, u = user
+        choice = int(data.get("choice", -1))
+        require(choice in (0, 1, 2), "出拳无效")
+        if push.throttled(u, "rps"):
+            return
+        db.execute("INSERT INTO rps(uid,choice,at) VALUES(?,?,?)", (u, choice, now()))
+        push.enqueue(db, 3 - u, "rps", now(), "r" + str(now()))
+
+    @app.post("/api/wish-list")
+    def wish_add(data: dict, user=auth):
+        db, u = user
+        body = str(data.get("body", "")).strip()[:200]
+        require(body, "写下想一起做的事")
+        db.execute(
+            "INSERT INTO wish_list(uid,body,done,at) VALUES(?,?,0,?)",
+            (u, body, now()),
+        )
+
+    @app.put("/api/wish-list/{key}")
+    def wish_toggle(key: int, data: dict, user=auth):
+        db, u = user
+        done = 1 if data.get("done") else 0
+        require(
+            db.execute(
+                "UPDATE wish_list SET done=? WHERE id=?", (done, key)
+            ).rowcount,
+            "愿望不存在",
+            404,
+        )
+
+    @app.delete("/api/wish-list/{key}")
+    def wish_delete(key: int, user=auth):
+        db, u = user
+        require(
+            db.execute("DELETE FROM wish_list WHERE id=?", (key,)).rowcount,
+            "愿望不存在",
+            404,
+        )
+
+
+    @app.get("/api/chat")
+    def chat_list(after: int = 0, user=auth):
+        db, u = user
+        rows = db.execute(
+            "SELECT id,uid,kind,body,created FROM chat_messages WHERE id>? ORDER BY id LIMIT 200",
+            (after,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    @app.post("/api/chat")
+    def chat_send(kind: str = Form("text"), body: str = Form("", max_length=2000),
+                  file: UploadFile | None = None, user=auth):
+        db, u = user
+        require(kind in ("text", "image", "voice", "sticker"), "消息类型不支持")
+        t = now(); mime = media = None
+        if file:
+            mime = (file.content_type or "").split(";")[0]
+            if mime.startswith("audio/"):
+                require(0 < (file.size or 0) <= 5 * 1024**2, "录音需在 5 MB 以内")
+                media = file.file.read(); kind = "voice"
+            else:
+                media = clean_photo(file); mime = "image/jpeg"; kind = "image"
+        require(body.strip() or media, "消息不能为空")
+        cur = db.execute(
+            "INSERT INTO chat_messages(uid,kind,body,created,mime,media) VALUES(?,?,?,?,?,?)",
+            (u, kind, body.strip(), t, mime, media))
+        push.enqueue(db, u, "chat", t)
+        db.commit()
+        return {"id": cur.lastrowid, "uid": u, "kind": kind, "body": body.strip(), "created": t}
+
+    @app.get("/api/chat/{key}/media")
+    def chat_media(key: int, user=auth):
+        db, u = user
+        row = db.execute("SELECT mime,media FROM chat_messages WHERE id=?", (key,)).fetchone()
+        require(row and row["media"], "暂不可用", 404)
+        return Response(row["media"], media_type=row["mime"])
+
     @app.post("/api/keepsakes")
     def save(
         kind: Literal["voice", "gift"] = Form(),
@@ -330,6 +441,49 @@ def register(app, auth, now, zone, clean_photo):
         ).fetchone()
         require(row and row["media"], "暂不可用", 404)
         return Response(row["media"], media_type=row["mime"])
+
+
+    @app.post("/api/keepsakes/{key}/transcribe")
+    def transcribe(key: int, user=auth):
+        db, u = user
+        row = db.execute(
+            "SELECT mime,media,transcript FROM keepsakes WHERE id=? AND (uid=? OR due<=?)",
+            (key, u, now()),
+        ).fetchone()
+        require(row and row["media"] and (row["mime"] or "").startswith("audio/"), "暂不可用", 404)
+        if row["transcript"]:
+            return {"transcript": row["transcript"]}
+        import io
+
+        global _whisper
+        # Serialize transcription: one at a time, avoids OOM on the 2 GiB box.
+        with _transcribe_lock:
+            cached = db.execute(
+                "SELECT transcript FROM keepsakes WHERE id=?", (key,)
+            ).fetchone()
+            if cached and cached["transcript"]:
+                return {"transcript": cached["transcript"]}
+            model = _whisper
+            if model is None:
+                with _whisper_lock:
+                    if _whisper is None:
+                        from faster_whisper import WhisperModel
+
+                        _whisper = WhisperModel("small", device="cpu", compute_type="int8", download_root="/data/whisper", local_files_only=True)
+                    model = _whisper
+            segments, _ = model.transcribe(
+                io.BytesIO(row["media"]), language="zh", vad_filter=True, initial_prompt="以下是简体中文的普通话录音。"
+            )
+            text = "".join(s.text for s in segments).strip()
+            try:
+                from zhconv import convert
+
+                text = convert(text, "zh-cn")
+            except Exception:
+                pass
+            require(text, "没听清，再录一次试试")
+            db.execute("UPDATE keepsakes SET transcript=? WHERE id=?", (text, key))
+            return {"transcript": text}
 
     @app.put("/api/keepsakes/{key}")
     def seen(key: int, user=auth):

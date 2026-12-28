@@ -33,8 +33,9 @@ function move(e: PointerEvent, d: Decor) {
     x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
   };
   if (e.type === "pointerup") {
-    home.send("decor", drag.value, "PUT");
+    const payload = drag.value;
     drag.value = undefined;
+    void home.send("decor", payload, "PUT");
   }
 }
 </script>

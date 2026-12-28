@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { useHome } from "./store";
+import { fixDuration, useHome } from "./store";
 import { display, dayOf } from "./date";
 import Recorder from "./Recorder.vue";
+import WavePlayer from "./WavePlayer.vue";
 import type { Keepsake } from "./life";
 const props = defineProps<{ mode: string; spot?: string }>();
 const home = useHome(),
@@ -62,9 +63,20 @@ async function send() {
     format.value = "文字";
   }
 }
-function remove(k: Keepsake) {
+async function remove(k: Keepsake) {
   if (confirm("确定删除吗？双方都将无法再查看，收藏也会移除。"))
-    home.send("keepsakes/" + k.id, undefined, "DELETE");
+    if (await home.send("keepsakes/" + k.id, undefined, "DELETE"))
+      home.toast("已删除");
+}
+const transcribing = ref(0);
+async function transcribe(k: Keepsake) {
+  transcribing.value = k.id;
+  try {
+    const ok = await home.send("keepsakes/" + k.id + "/transcribe");
+    if (ok) home.toast("转好啦");
+  } finally {
+    transcribing.value = 0;
+  }
 }
 function open(k: Keepsake) {
   if (!k.seen && k.uid !== s.value.me)
@@ -89,55 +101,7 @@ function open(k: Keepsake) {
       只看收藏
     </button>
   </div>
-  <article v-for="k in items" :key="k.id">
-    <small>{{ s.users[k.uid - 1].name }} · {{ display(k.at) }}</small>
-    <button
-      v-if="gift && !k.seen && k.uid !== s.me"
-      class="picked"
-      @click="open(k)"
-    >
-      拆开礼物
-    </button>
-    <template v-else>
-      <p v-if="gift">
-        {{
-          k.due > s.now
-            ? display(k.due) + " 出现"
-            : k.seen
-              ? "已拆开"
-              : "等你发现"
-        }}
-      </p>
-      <p>{{ k.body }}</p>
-      <audio
-        v-if="k.mime?.startsWith('audio')"
-        controls
-        preload="none"
-        :src="'/api/keepsakes/' + k.id"
-        @ended="open(k)"
-      />
-      <img v-else-if="k.mime" :src="'/api/keepsakes/' + k.id" alt="礼物" />
-      <button
-        v-if="!gift"
-        @click="
-          home.send(
-            'favorites/v' + k.id + '?active=' + !fav(k),
-            undefined,
-            'PUT',
-          )
-        "
-      >
-        {{ fav(k) ? "取消收藏" : "收藏声音" }}
-      </button>
-      <button v-if="k.uid === s.me" @click="remove(k)">删除</button>
-    </template>
-  </article>
-  <p v-if="!items.length && !gift">
-    {{
-      archive ? "这里会留下彼此的声音" : "听完的声音会收进「回忆 · 声音日记」"
-    }}
-  </p>
-  <section v-if="!archive" :key="reset">
+  <section :key="reset">
     <template v-if="gift">
       <h3>藏一份惊喜在{{ spot }}</h3>
       <textarea
@@ -174,6 +138,7 @@ function open(k: Keepsake) {
           v-model="due"
       /></label>
     </template>
+    <h3 v-if="archive">录一段声音日记</h3>
     <Recorder v-if="!gift || format === '语音'" v-model="file" />
     <button
       class="picked"
@@ -189,9 +154,69 @@ function open(k: Keepsake) {
       "
       @click="send"
     >
-      {{ gift ? "藏好礼物" : "贴在小屋" }}
+      {{ gift ? "藏好礼物" : archive ? "保存声音日记" : "贴在小屋" }}
     </button>
   </section>
+  <article v-for="k in items" :key="k.id">
+    <small>{{ s.users[k.uid - 1].name }} · {{ display(k.at) }}</small>
+    <button
+      v-if="gift && !k.seen && k.uid !== s.me"
+      class="picked"
+      @click="open(k)"
+    >
+      拆开礼物
+    </button>
+    <template v-else>
+      <p v-if="gift">
+        {{
+          k.due > s.now
+            ? display(k.due) + " 出现"
+            : k.seen
+              ? "已拆开"
+              : "等你发现"
+        }}
+      </p>
+      <p>{{ k.body }}</p>
+      <WavePlayer
+        v-if="k.mime?.startsWith('audio')"
+        :src="'/api/keepsakes/' + k.id"
+        @ended="open(k)"
+      />
+      <template v-if="k.mime?.startsWith('audio')">
+        <p v-if="k.transcript" class="transcript">{{ k.transcript }}</p>
+        <button
+          v-else
+          :disabled="transcribing === k.id"
+          @click="transcribe(k)"
+        >
+          {{ transcribing === k.id ? "正在听…" : "转成文字" }}
+        </button>
+      </template>
+      <img v-else-if="k.mime" :src="'/api/keepsakes/' + k.id" alt="礼物" />
+      <button
+        v-if="!gift"
+        @click="
+          home.send(
+            'favorites/v' + k.id + '?active=' + !fav(k),
+            undefined,
+            'PUT',
+          )
+        "
+      >
+        {{ fav(k) ? "取消收藏" : "收藏声音" }}
+      </button>
+      <button v-if="k.uid === s.me" @click="remove(k)">删除</button>
+    </template>
+  </article>
+  <div v-if="!items.length && !gift" class="empty-art">
+    <img src="./art/empty-book.jpg" alt="" />
+  </div>
+  <p v-if="!items.length && !gift">
+    {{
+      archive ? "这里会留下彼此的声音" : "听完的声音会收进「回忆 · 声音日记」"
+    }}
+  </p>
+
 </template>
 <style scoped>
 audio,
@@ -211,5 +236,10 @@ article {
     opacity: 0.2;
     transform: translateY(8px);
   }
+}
+.empty-art img {
+  width: 180px;
+  border-radius: 20px;
+  mix-blend-mode: multiply;
 }
 </style>

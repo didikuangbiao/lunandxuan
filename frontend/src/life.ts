@@ -11,6 +11,7 @@ export type Keepsake = {
   due: number;
   seen: number;
   mime: string | null;
+  transcript?: string | null;
 };
 export type Decor = { slot: string; style: number; x: number };
 export type Life = {
@@ -40,6 +41,8 @@ export type Life = {
   decorations: Decor[];
   care: { id: number; uid: number; action: string; at: number }[];
   keepsakes: Keepsake[];
+  capsules: { id: number; uid: number; body: string; at: number; due: number; opened: number }[];
+  rps: { id: number; uid: number; choice: number; at: number }[];
 };
 type Visit = {
   online: boolean;
@@ -50,87 +53,112 @@ type Visit = {
   burst: number;
   pulse: number;
 };
-export function useVisit(place: () => string) {
+// Module-level singleton: App and Companions share one visit loop/state.
+const sharedLive = ref<Visit>();
+const sharedPoint = ref<Point | null>(null);
+const placeProviders: (() => string)[] = [];
+let visitRefs = 0;
+let visitTimer = 0;
+let visitSeq = 0;
+let visitTab = "";
+const visitVisible = ref(typeof document === "undefined" || !document.hidden);
+function currentPlace() {
+  if (!visitVisible.value) return "away";
+  // Last registered provider is the most specific (Companions over App).
+  return placeProviders[placeProviders.length - 1]?.() || "home";
+}
+async function visitPing(invite = false) {
   const home = useHome();
-  const tab = crypto.randomUUID();
-  const live = ref<Visit>(),
-    point = ref<Point | null>(null);
-  const visible = ref(!document.hidden);
-  const area = computed(() => (visible.value ? place() : "away"));
-  let timer = 0,
-    seq = 0;
-  async function ping(invite = false) {
-    clearTimeout(timer);
-    const id = ++seq,
-      p = area.value;
-    try {
-      const response = await fetch("/api/visit", {
-        method: "POST",
-        headers: { "X-Home": "1", "Content-Type": "application/json" },
-        body: JSON.stringify({
-          place: p,
-          tab,
-          invite,
-          x: point.value?.[0],
-          y: point.value?.[1],
-        }),
-        keepalive: p === "away",
-        signal: AbortSignal.timeout(4500),
-      });
-      if (!response.ok) throw Error();
-      const result: Visit = await response.json();
-      if (id !== seq) return;
-      if (invite) home.toast("已邀请对方来看星星");
-      if (
-        live.value &&
-        (live.value.invited !== result.invited ||
-          live.value.pulse !== result.pulse) &&
-        !home.busy
-      )
-        void home.sync();
-      if (result.pulse && result.pulse !== live.value?.pulse)
-        home.toast("收到了对方的心跳 ♥");
-      live.value = result;
-      return result;
-    } catch {
-      if (id === seq) live.value = undefined;
-      if (invite) home.toast("邀请没发出，请重试");
-    } finally {
-      if (id === seq && area.value !== "away")
-        timer = window.setTimeout(
-          () => ping(),
-          area.value === "sky" ? 100 : 2500,
-        );
-    }
+  clearTimeout(visitTimer);
+  const id = ++visitSeq;
+  const place = currentPlace();
+  try {
+    const response = await fetch("/api/visit", {
+      method: "POST",
+      headers: { "X-Home": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        place,
+        tab: visitTab,
+        invite,
+        x: sharedPoint.value?.[0],
+        y: sharedPoint.value?.[1],
+      }),
+      keepalive: place === "away",
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!response.ok) throw Error();
+    const result: Visit = await response.json();
+    if (id !== visitSeq) return;
+    if (invite) home.toast("已邀请对方来看星星");
+    if (
+      sharedLive.value &&
+      (sharedLive.value.invited !== result.invited ||
+        sharedLive.value.pulse !== result.pulse) &&
+      !home.busy
+    )
+      void home.sync();
+    if (result.pulse && result.pulse !== sharedLive.value?.pulse)
+      home.toast("收到了对方的心跳 ♥");
+    sharedLive.value = result;
+    return result;
+  } catch {
+    if (id === visitSeq) sharedLive.value = undefined;
+    if (invite) home.toast("邀请没发出，请重试");
+  } finally {
+    if (id === visitSeq && visitRefs > 0 && currentPlace() !== "away")
+      visitTimer = window.setTimeout(
+        () => visitPing(),
+        currentPlace() === "sky" ? 100 : 2500,
+      );
   }
-  function hide() {
-    visible.value = false;
+}
+function visitRefresh() {
+  const was = visitVisible.value;
+  visitVisible.value = !document.hidden;
+  if (was !== visitVisible.value) {
+    sharedPoint.value = null;
+    void visitPing();
   }
-  function refresh() {
-    visible.value = !document.hidden;
+}
+function visitHide() {
+  if (visitVisible.value) {
+    visitVisible.value = false;
+    sharedPoint.value = null;
+    void visitPing();
   }
-  watch(
-    area,
-    () => {
-      point.value = null;
-      void ping();
-    },
-    { flush: "sync" },
-  );
+}
+export function useVisit(place: () => string) {
+  const area = computed(() => (visitVisible.value ? place() : "away"));
+  watch(area, () => {
+    sharedPoint.value = null;
+    if (visitRefs > 0) void visitPing();
+  });
   onMounted(() => {
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("pagehide", hide);
-    window.addEventListener("pageshow", refresh);
-    void ping();
+    placeProviders.push(place);
+    visitRefs++;
+    if (visitRefs === 1) {
+      visitTab = crypto.randomUUID();
+      document.addEventListener("visibilitychange", visitRefresh);
+      window.addEventListener("pagehide", visitHide);
+      window.addEventListener("pageshow", visitRefresh);
+    }
+    void visitPing();
   });
   onBeforeUnmount(() => {
-    document.removeEventListener("visibilitychange", refresh);
-    window.removeEventListener("pagehide", hide);
-    window.removeEventListener("pageshow", refresh);
-    hide();
-    clearTimeout(timer);
+    const i = placeProviders.indexOf(place);
+    if (i >= 0) placeProviders.splice(i, 1);
+    visitRefs = Math.max(0, visitRefs - 1);
+    if (visitRefs === 0) {
+      document.removeEventListener("visibilitychange", visitRefresh);
+      window.removeEventListener("pagehide", visitHide);
+      window.removeEventListener("pageshow", visitRefresh);
+      clearTimeout(visitTimer);
+      visitSeq++;
+    } else {
+      void visitPing();
+    }
   });
-  return { live, point, ping };
+  return { live: sharedLive, point: sharedPoint, ping: visitPing };
 }
 export function ritual(
   action: string,

@@ -6,6 +6,8 @@ import json
 import logging
 import os
 import re
+import threading
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -101,6 +103,21 @@ def subscribe(db, uid, data, stamp, device):
         SELECT ?,?, 'letter', id,due,due FROM letters WHERE uid!=? AND due>? AND seen=0""",
         (device, uid, uid, stamp),
     )
+
+
+_recent = {}
+_recent_lock = threading.Lock()
+
+
+def throttled(uid, kind, window=3):
+    """True if same user+kind already went through within `window` seconds."""
+    stamp = time.monotonic()
+    with _recent_lock:
+        last = _recent.get((uid, kind))
+        if last is not None and stamp - last < window:
+            return True
+        _recent[(uid, kind)] = stamp
+        return False
 
 
 def notify(db, uid, kind, stamp, item=None, exclude=0):

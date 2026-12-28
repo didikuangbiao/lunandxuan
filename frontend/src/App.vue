@@ -5,7 +5,28 @@ import SignIn from "./SignIn.vue";
 import PushSettings from "./PushSettings.vue";
 import Sketch from "./Sketch.vue";
 import Companions from "./Companions.vue";
+import Play from "./Play.vue";
+import CharacterPreview from "./CharacterPreview.vue";
+import PhotoWall from "./PhotoWall.vue";
+import WishList from "./WishList.vue";
+import Chat from "./Chat.vue";
 const companions = ref<InstanceType<typeof Companions>>();
+const calBgs = ["spring", "summer", "autumn", "winter"];
+const seasonOf = () => calBgs[Math.floor(((new Date().getMonth() + 1) % 12) / 3)];
+const calBg = ref(localStorage.getItem("cal-bg") || seasonOf());
+const setCalBg = (b: string) => { calBg.value = b; localStorage.setItem("cal-bg", b); };
+const immersive = ref(false);
+const worldConfirm = ref(false);
+const noRemind = ref(false);
+function askWorld() {
+  if (localStorage.getItem("world-no-remind")) immersive.value = true;
+  else worldConfirm.value = true;
+}
+function confirmWorld() {
+  if (noRemind.value) localStorage.setItem("world-no-remind", "1");
+  worldConfirm.value = false;
+  immersive.value = true;
+}
 const editing = ref(false),
   meeting = ref(false);
 function meetRoom() {
@@ -23,6 +44,20 @@ import {
 } from "./store";
 import { dayOf, days, display, grid, shift } from "./date";
 import { poster } from "./export";
+import { useVisit } from "./life";
+import { useSky } from "./sky";
+const { setCity } = useSky();
+const city = ref(localStorage.getItem("sky-city") || "");
+async function saveCity() {
+  if (!city.value.trim()) return;
+  const ok = await setCity(city.value.trim());
+  if (!ok) return home.toast("没找到这个城市，换个写法");
+  if (await home.send("city", { city: city.value.trim() }, "PUT"))
+    home.toast("城市已保存，环境跟着变啦");
+}
+const { live } = useVisit(() => "home");
+const clockTick = ref(Date.now());
+const night = computed(() => { const h = new Date(clockTick.value).getHours(); return h >= 21 || h < 6; });
 const home = useHome();
 const inside = ref(false),
   artwork = ref(0);
@@ -32,6 +67,8 @@ function enterRoom(id = 0) {
 }
 const s = computed(() => home.state!);
 const page = ref(0),
+  chatOpen = ref(false),
+  chatUnread = ref(0),
   panel = ref(""),
   selected = ref(""),
   filter = ref("日历"),
@@ -79,9 +116,64 @@ const future = computed(() =>
   s.value.letters.filter((l) => l.due > s.value.now),
 );
 const card = computed(() => s.value.events.find((x) => x.status === "pending"));
+const FORTUNES = [
+  "今天适合给对方一个长长的抱抱",
+  "宜：一起喝奶茶，忌：冷战超过十分钟",
+  "今天的幸运是对方的一句晚安",
+  "宜：分享一首歌，忌：已读不回",
+  "今天适合拍一张合照存进回忆",
+  "宜：夸夸对方，忌：翻旧账",
+  "今天的甜度由你们决定",
+  "宜：早点睡，梦里见面",
+  "今天适合埋一个时光胶囊",
+  "宜：猜拳定奶茶，输的人请客",
+  "今天的风很温柔，像对方的声音",
+  "宜：录一段声音日记",
+];
+const fortune = computed(() => {
+  const d = new Date(clockTick.value);
+  const seed = d.getFullYear() * 372 + (d.getMonth() + 1) * 31 + d.getDate();
+  return FORTUNES[seed % FORTUNES.length];
+});
 const meetIn = computed(() =>
   s.value.couple.meet ? days(s.value.couple.meet, s.value.today) : -1,
 );
+const celebrate = computed(() => {
+  void clockTick.value;
+  if (!s.value.couple.start) return meetIn.value === 0;
+  const d = days(s.value.today, s.value.couple.start) + 1;
+  return d % 100 === 0 || meetIn.value === 0;
+});
+const presence = computed(() => {
+  void clockTick.value;
+  const other = s.value.users.find((u) => u.id !== s.value.me);
+  if (!other) return "";
+  if (live?.value?.online) return other.name + "正在陪你";
+  const seen = other.last_seen;
+  if (!seen) return "";
+  const mins = Math.max(0, Math.floor((Date.now() / 1000 - seen) / 60));
+  if (mins < 2) return other.name + "刚刚来过";
+  if (mins < 60) return other.name + " " + mins + " 分钟前来过";
+  if (mins < 1440) return other.name + " " + Math.floor(mins / 60) + " 小时前来过";
+  return other.name + " " + Math.floor(mins / 1440) + " 天前来过";
+});
+const perfectDay = computed(() => {
+  const moodUids = new Set(moods.value.map((m) => m.uid));
+  const diaryUids = new Set(diaries(s.value.today).map((d) => d.uid));
+  return (moodUids.has(1) && moodUids.has(2)) || (diaryUids.has(1) && diaryUids.has(2));
+});
+import missIcon from "./art/crayon/miss.png";
+import bedroomIcon from "./art/crayon/bedroom.png";
+import catIcon from "./art/crayon/cat.png";
+import gardenIcon from "./art/crayon/garden.png";
+import fingertipIcon from "./art/crayon/fingertip.png";
+const shortcuts = [
+  { label: "偷偷想你", icon: missIcon },
+  { label: "双人卧室", icon: bedroomIcon },
+  { label: "我们的猫", icon: catIcon },
+  { label: "爱情花园", icon: gardenIcon },
+  { label: "指尖相遇", icon: fingertipIcon },
+];
 const text = ref(""),
   token = ref(""),
   start = ref(""),
@@ -178,6 +270,42 @@ function choose(d: string) {
   selected.value = d;
   month.value = d.slice(0, 7);
   filter.value = "日历";
+}
+let touchX = 0, touchY = 0, swiping = false;
+const dragX = ref(0);
+const dragging = ref(false);
+function onTouchStart(e: TouchEvent) {
+  touchX = e.touches[0].clientX;
+  touchY = e.touches[0].clientY;
+  swiping = false;
+}
+function onTouchMove(e: TouchEvent) {
+  const dx = e.touches[0].clientX - touchX;
+  const dy = e.touches[0].clientY - touchY;
+  if (!swiping && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.4)
+    swiping = true;
+  if (swiping) {
+    dragging.value = true;
+    const limit = page.value ? dx > 0 : dx < 0;
+    dragX.value = limit ? dx * 0.55 : dx * 0.12;
+  }
+}
+function onTouchEnd(e: TouchEvent) {
+  const dx = e.changedTouches[0].clientX - touchX;
+  dragging.value = false;
+  dragX.value = 0;
+  if (swiping && Math.abs(dx) > 70) {
+    if (dx < 0 && !page.value) go(1);
+    else if (dx > 0 && page.value) go(0);
+  }
+  swiping = false;
+}
+let navDragX = 0;
+function navTouchStart(e: TouchEvent) { navDragX = e.touches[0].clientX; }
+function navTouchMove(e: TouchEvent) {
+  const dx = e.touches[0].clientX - navDragX;
+  if (dx > 34 && !page.value) { go(1); navDragX = e.touches[0].clientX; }
+  else if (dx < -34 && page.value) { go(0); navDragX = e.touches[0].clientX; }
 }
 function go(i: number) {
   home.notice = "";
@@ -320,11 +448,37 @@ function animate() {
   hugging.value = true;
   window.setTimeout(() => (hugging.value = false), 2000);
 }
+const react = ref<{ uid: number; pose: string; selfPose?: string; at: number } | null>(null);
+function doReact(uid: number, pose: string, selfPose?: string) {
+  react.value = { uid, pose, selfPose, at: Date.now() };
+  window.setTimeout(() => (react.value = null), 3400);
+}
 async function tap(id: number) {
-  if (id === s.value.me) return show("心情天气");
-  if (!hugging.value && (await home.send("hug"))) {
-    animate();
-    home.toast("抱抱已送给" + name(id));
+  if (id === s.value.me)
+    return window.setTimeout(() => show("我的角色"), 650);
+  show("互动");
+}
+async function interact(kind: string) {
+  const other = 3 - s.value.me;
+  close();
+  if (kind === "hug") {
+    if (!hugging.value && (await home.send("hug"))) {
+      navigator.vibrate?.([40, 60, 40]);
+      animate();
+      home.toast("抱抱已送给" + name(other));
+    }
+    return;
+  }
+  if (kind === "tea" || kind === "dance") {
+    doReact(other, kind, kind);
+    home.toast(kind === "tea" ? "一起喝奶茶啦" : "一起跳舞啦");
+    return;
+  }
+  if (await home.send("interact", { kind })) {
+    doReact(other, kind === "kiss" ? "happy" : "pat", kind === "kiss" ? "kiss" : "wave");
+    home.toast(
+      (kind === "pat" ? "摸了摸" : "亲了") + name(other) + "一下",
+    );
   }
 }
 async function exportCard() {
@@ -373,9 +527,13 @@ const alertNames: Record<string, string> = {
   diary: "日记更新了",
   hug: "收到一个抱抱",
   hug_seen: "抱抱被收下啦",
+  pat: "被摸摸头啦",
+  kiss: "收到一个亲亲",
+  mood: "对方报了心情",
+  reply: "消息有回复",
+  rps: "猜拳出拳啦",
+  capsule: "埋下时光胶囊",
   card: "收到和好卡",
-  reply: "和好卡有回复",
-  mood: "心情更新了",
 };
 async function readAlert(a: { id: number; kind: string }) {
   if (!(await home.send("account/read", { id: String(a.id) }))) return;
@@ -401,8 +559,7 @@ async function logout() {
   if (
     confirm("确定退出当前设备吗？未绑定手机号时需要新邀请链接才能重新登录。")
   ) {
-    await home.send("logout");
-    location.replace("/");
+    if (await home.send("logout")) location.replace("/");
   }
 }
 function openNotice(section: string) {
@@ -428,10 +585,13 @@ async function onPush(event: MessageEvent) {
   if (event.data.type === "day-open") openNotice(event.data.section);
 }
 let timer = 0;
+let clockTimer = 0;
 function refresh() {
   if (!document.hidden && home.state && !home.busy) home.sync();
 }
 onMounted(async () => {
+  const pollChat = async () => { if (chatOpen.value) return; const after = Number(localStorage.getItem("chat-read") || 0); const r = await fetch(`/api/chat?after=${after}`, { credentials: "include" }).catch(() => null); if (r?.ok) { const list = await r.json(); chatUnread.value = list.filter((m: any) => m.uid !== s.value?.me).length; } };
+  pollChat(); setInterval(pollChat, 5000);
   token.value = new URLSearchParams(location.hash.slice(1)).get("invite") || "";
   if (token.value) history.replaceState(null, "", "/");
   await home.sync();
@@ -443,6 +603,7 @@ onMounted(async () => {
     openNotice(section);
   }
   timer = window.setInterval(refresh, 20000);
+  clockTimer = window.setInterval(() => (clockTick.value = Date.now()), 60000);
   document.addEventListener("visibilitychange", refresh);
   window.addEventListener("online", refresh);
   window.addEventListener("focus", refresh);
@@ -458,13 +619,14 @@ watch(
 onUnmounted(() => {
   navigator.serviceWorker?.removeEventListener("message", onPush);
   clearInterval(timer);
+  clearInterval(clockTimer);
   document.removeEventListener("visibilitychange", refresh);
   window.removeEventListener("online", refresh);
   window.removeEventListener("focus", refresh);
 });
 </script>
 <template>
-  <main :class="{ guest: !s, today: s && !page, memories: s && page }">
+  <main v-show="!chatOpen" :class="{ guest: !s, today: s && !page, memories: s && page, night }">
     <button v-if="home.error" class="error" @click="home.sync()">
       {{ home.error }}
     </button>
@@ -477,6 +639,9 @@ onUnmounted(() => {
         :names="['小熊', '小兔']"
         :me="0"
       />
+      <div v-if="!home.ready" class="skeleton" aria-hidden="true">
+        <i></i><i></i><i></i>
+      </div>
       <section class="welcome" v-if="home.ready">
         <h1>两个城市，同一天</h1>
         <p>把今天的小事，留给彼此。</p>
@@ -496,7 +661,7 @@ onUnmounted(() => {
           aria-label="未读消息"
           @click="show('消息')"
         >
-          ✉ {{ s.alerts.length }}
+          <Sketch name="信封" /> {{ s.alerts.length }}
         </button>
         <small v-if="demo">{{ name(s.me) }} · 临时预览</small
         ><button class="icon" aria-label="设置" @click="show('设置')">
@@ -514,13 +679,15 @@ onUnmounted(() => {
       <template v-if="!page">
         <section class="hero">
           <div class="love" @click="show('设置')">
-            {{ s.couple.start ? "我们已经相爱" : "今天是" }}
+            <span class="love-label">{{
+              s.couple.start ? "我们已经相爱" : "今天是"
+            }}</span>
             <strong>{{
               s.couple.start
                 ? days(s.today, s.couple.start) + 1
                 : s.today.slice(5).replace("-", " / ")
             }}</strong>
-            {{ s.couple.start ? "天" : "" }}
+            <span class="love-unit">{{ s.couple.start ? "天" : "" }}</span>
           </div>
           <Scene
             :moods="moods"
@@ -528,21 +695,32 @@ onUnmounted(() => {
             :mail="!!(pending.length + unread.length)"
             :names="names"
             :me="s.me"
+            :react="react"
+            :online="live?.online"
+            :celebrate="celebrate || perfectDay"
             @tap="tap"
+            @enter="immersive = true"
           />
+          <p v-if="presence" class="presence"><Sketch name="爱心轮廓" />{{ presence }}</p>
+          <p v-if="perfectDay" class="perfect"><Sketch name="星星" />今天圆满了</p>
+          <p class="fortune"><Sketch name="星星" /> 今日一签 · {{ fortune }}</p>
           <button class="meet" @click="show('设置')">
-            <img src="./art/date.png" alt="" />{{
-              meetIn < 0
-                ? "约定下次见面"
-                : meetIn === 0
-                  ? "今天就要见面啦！"
-                  : "距离下次见面还有 " + meetIn + " 天"
-            }}<Sketch name="前进" />
+            <template v-if="meetIn > 0">
+              <span>距离下次见面</span>
+              <strong>{{ meetIn }}</strong>
+              <span>天</span>
+              <i class="meet-bar"><b :style="{ width: Math.max(6, 100 - meetIn * 3) + '%' }"></b></i>
+            </template>
+            <template v-else>
+              <img src="./art/date.png" alt="" />{{
+                meetIn === 0 ? "今天就要见面啦！" : "约定下次见面"
+              }}<Sketch name="前进" />
+            </template>
           </button>
         </section>
         <div class="moods">
           <button aria-label="回家" @click="enterRoom()">
-            <img src="./art/home.png" alt="" />回家<span
+            <img class="crayon" src="./art/crayon/home.png" alt="" /><span>回家</span><span
               v-if="
                 s.room.drawings.some(
                   (d) => d.status !== 'done' && d.turn === s.me,
@@ -551,11 +729,22 @@ onUnmounted(() => {
               class="turn-dot"
             ></span>
           </button>
-          <button @click="tap(3 - s.me)">
-            <img src="./art/paws.png" alt="" />送个抱抱
+          <button class="primary-action" @click="tap(3 - s.me)">
+            <img class="crayon hug-icon" src="./art/crayon/hug.png" alt="" /><span>送个抱抱</span>
           </button>
-          <button @click="tap(s.me)">
-            <img src="./art/sun.png" alt="" />报个心情
+          <button @click="show('心情天气')">
+            <img class="crayon" src="./art/crayon/mood.png" alt="" /><span>报个心情</span>
+          </button>
+          <button class="secondary-action" @click="show('时光胶囊')"><img class="crayon small" src="./art/crayon/capsule.png" alt="" /><span>时光胶囊</span></button>
+          <button class="secondary-action" @click="show('猜拳奶茶')"><img class="crayon small" src="./art/crayon/rps.png" alt="" /><span>猜拳奶茶</span></button>
+          <button class="secondary-action" @click="show('我们的回顾')"><img class="crayon small" src="./art/crayon/review.png" alt="" /><span>我们的回顾</span></button>
+          <button @click="companions?.open('声音日记')">
+            <img class="crayon small" src="./art/crayon/voice.png" alt="" /><span>声音日记</span>
+          </button>
+        </div>
+        <div class="shortcuts">
+          <button v-for="sc in shortcuts" :key="sc.label" @click="companions?.open(sc.label)">
+            <img class="crayon sc-icon" :src="sc.icon" alt="" /><span>{{ sc.label }}</span>
           </button>
         </div>
         <p class="note" v-for="m in moods.filter((m) => m.body)" :key="m.uid">
@@ -588,14 +777,10 @@ onUnmounted(() => {
                 entry(u.id)?.body
               }}</template>
               <template v-else-if="s.me === u.id"
-                ><img
-                  class="prop"
-                  src="./art/camera.png"
-                  alt=""
-                />留下今天</template
+                ><Sketch class="prop-icon" name="相机" />留下今天</template
               >
               <template v-else
-                ><img class="prop" src="./art/gold.png" alt="" />等{{
+                ><Sketch class="prop-icon" name="爱心轮廓" />等{{
                   u.name
                 }}来</template
               >
@@ -658,8 +843,12 @@ onUnmounted(() => {
             <Sketch :name="tab" :filled="tab === filter" />{{ tab }}
           </button>
         </div>
+        <div class="memory-entries">
+          <button @click="show('照片墙')"><img class="crayon small" src="./art/crayon/review.png" alt="" /><span>照片墙</span></button>
+          <button @click="show('愿望清单')"><img class="crayon small" src="./art/crayon/mood.png" alt="" /><span>愿望清单</span></button>
+        </div>
         <template v-if="filter === '日历'">
-          <section class="calendar">
+          <section class="calendar" :class="'cal-' + calBg">
             <div class="rings" aria-hidden="true">
               <i v-for="n in 8" :key="n" />
             </div>
@@ -678,6 +867,7 @@ onUnmounted(() => {
                 <Sketch name="前进" />
               </button>
             </div>
+            <div class="cal-dots"><button v-for="b in calBgs" :key="b" :class="{ on: calBg === b }" :aria-label="b" @click="setCalBg(b)"></button></div>
             <div class="grid">
               <small v-for="w in '一二三四五六日'" :key="w">{{ w }}</small>
               <button
@@ -755,16 +945,46 @@ onUnmounted(() => {
           </button>
         </div>
         <div v-if="!visible.length" class="empty">
-          <img src="./art/hug.png" alt="" /><b>{{ emptyText[filter] }}</b>
+          <img src="./art/empty-book.jpg" alt="" /><b>{{ emptyText[filter] }}</b>
         </div>
       </template>
-      <nav>
-        <button :class="{ active: !page }" @click="go(0)">
-          <img src="./art/home.png" alt="" />今天</button
-        ><button :class="{ active: page }" @click="go(1)">
-          <img src="./art/book.png" alt="" />回忆
+      <div v-if="worldConfirm" class="world-confirm" @click.self="worldConfirm = false">
+        <section>
+          <h2>进入我们的世界？</h2>
+          <p>全屏陪小熊和小兔待一会儿。</p>
+          <button class="primary" @click="confirmWorld">进入</button>
+          <label><input type="checkbox" v-model="noRemind" /> 以后不再提示</label>
+          <button class="link" @click="worldConfirm = false">先不进</button>
+        </section>
+      </div>
+      <Transition name="world">
+        <div v-if="immersive" class="world">
+          <Scene
+            class="world-scene"
+            :moods="moods"
+            :hug="hugging"
+            :mail="false"
+            :names="names"
+            :me="s.me"
+            :react="react"
+            :online="live?.online"
+            :celebrate="celebrate || perfectDay"
+            @tap="tap"
+          />
+          <button class="world-exit" @click="immersive = false">回到今天 ✕</button>
+          <p class="world-hint">点一点我们，陪你待一会儿</p>
+        </div>
+      </Transition>
+      <Teleport to="body"><Chat v-if="chatOpen" @exit="chatOpen = false" /></Teleport>
+      <Teleport to="body"><nav v-if="!panel && !inside && !immersive && !companions?.page">
+        <button :class="{ active: !page && !chatOpen }" @click="chatOpen = false; go(0)">
+          <img class="nav-icon" src="./art/crayon/home.png" alt="" />今天</button
+        ><button :class="{ active: chatOpen }" @click="chatOpen = true; chatUnread = 0">
+          <span class="nav-chat"><img class="nav-icon" src="./art/crayon/chat-emoji.png" alt="" /><i v-if="chatUnread" class="red-dot">{{ chatUnread }}</i></span>聊天</button
+        ><button :class="{ active: page && !chatOpen }" @click="chatOpen = false; go(1)">
+          <img class="nav-icon" src="./art/crayon/review.png" alt="" />回忆
         </button>
-      </nav>
+      </nav></Teleport>
       <Room
         v-if="inside"
         :initial="artwork"
@@ -816,6 +1036,21 @@ onUnmounted(() => {
                   }}</small>
                 </button>
               </template>
+              <template v-else-if="panel === '时光胶囊'">
+                <Play :life="s.life" :names="names" tab="capsule" />
+              </template>
+              <template v-else-if="panel === '猜拳奶茶'">
+                <Play :life="s.life" :names="names" tab="game" />
+              </template>
+              <template v-else-if="panel === '我们的回顾'">
+                <Play :life="s.life" :names="names" tab="review" />
+              </template>
+              <template v-else-if="panel === '照片墙'"><PhotoWall /></template>
+              <template v-else-if="panel === '愿望清单'"><WishList /></template>
+              <template v-else-if="panel === '我的角色'">
+                <CharacterPreview />
+                <button class="primary" @click="show('心情天气')">报个心情</button>
+              </template>
               <template v-else-if="panel === '设置'">
                 <button class="alert-line" @click="show('账号与安全')">
                   账号与安全 <span>›</span>
@@ -836,13 +1071,31 @@ onUnmounted(() => {
                 >
                   保存日期
                 </button>
+                <label
+                  >我所在的城市（只存在这台手机，不获取定位）<input
+                    v-model="city"
+                    placeholder="比如：深圳"
+                /></label>
+                <button class="primary" @click="saveCity">保存城市</button>
                 <PushSettings />
-                <p>
+                <button class="alert-line" @click="show('我的角色')">
+                  我的角色（选角与服装） <span>›</span>
+                </button>                <p>
                   点击自己的小动物设置心情，点击对方送出抱抱。所有日期按北京时间计算。
                 </p>
                 <button class="link" @click="logout">
                   退出{{ name(s.me) }}的账号
                 </button>
+              </template>
+              <template v-if="panel === '互动'">
+                <p>想对{{ name(3 - s.me) }}做什么？</p>
+                <div class="choices">
+                  <button @click="interact('hug')">抱抱</button>
+                  <button @click="interact('pat')">摸摸头</button>
+                  <button @click="interact('kiss')">亲亲</button>
+                  <button @click="interact('tea')">喂奶茶</button>
+                  <button @click="interact('dance')">一起跳舞</button>
+                </div>
               </template>
               <template v-if="panel === '心情天气'">
                 <div class="choices">
@@ -1207,8 +1460,46 @@ onUnmounted(() => {
   font-size: 12px;
   padding: 16px 0 calc(12px + env(safe-area-inset-bottom));
 }
+.presence { text-align: center; margin: 8px 0 0; font-weight: 800; color: #b94f40; }
+.perfect {
+  text-align: center; margin: 8px auto 0; width: fit-content;
+  padding: 6px 18px; border-radius: 999px; font-weight: 900; color: #fff;
+  background: linear-gradient(90deg, #e07a5f, #b94f40);
+  box-shadow: 0 6px 16px #b94f4055;
+  animation: perfect-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes perfect-pop { from { transform: scale(0.6); opacity: 0; } }
+.shortcuts { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 10px; scrollbar-width: none; }
+.shortcuts::-webkit-scrollbar { display: none; }
+.shortcuts button {
+  flex: none; display: grid; gap: 4px; justify-items: center;
+  padding: 12px 16px; border-radius: 20px; font-weight: 800;
+  background: #fff8ee; border: 1.5px solid #e3c9ae; color: #6b4f3a;
+}
+.shortcuts span { font-size: 22px; }
+.memory-entries { display: flex; gap: 10px; margin: 10px 0; }
+.memory-entries button {
+  flex: 1; padding: 13px; border-radius: 18px; font-weight: 900;
+  background: #fff8ee; border: 1.5px solid #e3c9ae; color: #6b4f3a;
+}
 .filing a {
   color: #765847;
   text-decoration: none;
 }
+
+/* crayon frameless buttons */
+.moods { display: grid !important; grid-template-columns: repeat(12, 1fr) !important; gap: 6px 2px !important; background: none !important; border: 0 !important; box-shadow: none !important; padding: 6px 0 2px !important; }
+.moods button { grid-column: span 4; display: flex !important; flex-direction: column; align-items: center; gap: 3px; background: none !important; border: 0 !important; box-shadow: none !important; padding: 6px 0 !important; color: #6b4f3a !important; font-weight: 900; font-size: 15px; transition: transform 0.15s; }
+.moods button.secondary-action, .moods button:nth-child(n+4) { grid-column: span 3; font-size: 13px; }
+.moods button:active, .shortcuts button:active, .memory-entries button:active { transform: scale(0.94); }
+.moods img.crayon { width: 64px !important; height: 64px !important; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(140,90,40,0.25)); }
+.moods img.crayon.hug-icon { width: 76px !important; height: 76px !important; }
+.moods img.crayon.small { width: 52px !important; height: 52px !important; }
+.moods .primary-action { background: none !important; color: #b94f40 !important; }
+.shortcuts { display: grid !important; grid-template-columns: repeat(5, 1fr); gap: 2px; overflow: visible !important; padding: 8px 0 4px !important; }
+.shortcuts button { background: none !important; border: 0 !important; box-shadow: none !important; padding: 4px 0 !important; display: flex; flex-direction: column; align-items: center; gap: 3px; color: #6b4f3a; font-weight: 800; font-size: 12px; transition: transform 0.15s; }
+.shortcuts img.sc-icon { width: 48px; height: 48px; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(140,90,40,0.22)); }
+.memory-entries button { background: none !important; border: 0 !important; box-shadow: none !important; display: flex; flex-direction: column; align-items: center; gap: 3px; color: #6b4f3a; font-weight: 900; transition: transform 0.15s; }
+.memory-entries img.crayon.small { width: 52px; height: 52px; object-fit: contain; }
+nav img.nav-icon { width: 24px !important; height: 24px !important; object-fit: contain; }
 </style>
