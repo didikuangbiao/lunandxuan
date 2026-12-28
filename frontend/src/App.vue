@@ -10,6 +10,10 @@ import CharacterPreview from "./CharacterPreview.vue";
 import PhotoWall from "./PhotoWall.vue";
 import WishList from "./WishList.vue";
 const companions = ref<InstanceType<typeof Companions>>();
+const calBgs = ["spring", "summer", "autumn", "winter"];
+const seasonOf = () => calBgs[Math.floor(((new Date().getMonth() + 1) % 12) / 3)];
+const calBg = ref(localStorage.getItem("cal-bg") || seasonOf());
+const setCalBg = (b: string) => { calBg.value = b; localStorage.setItem("cal-bg", b); };
 const immersive = ref(false);
 const worldConfirm = ref(false);
 const noRemind = ref(false);
@@ -839,7 +843,7 @@ onUnmounted(() => {
           <button @click="show('愿望清单')"><img class="crayon small" src="./art/crayon/mood.png" alt="" /><span>愿望清单</span></button>
         </div>
         <template v-if="filter === '日历'">
-          <section class="calendar">
+          <section class="calendar" :class="'cal-' + calBg">
             <div class="rings" aria-hidden="true">
               <i v-for="n in 8" :key="n" />
             </div>
@@ -858,6 +862,7 @@ onUnmounted(() => {
                 <Sketch name="前进" />
               </button>
             </div>
+            <div class="cal-dots"><button v-for="b in calBgs" :key="b" :class="{ on: calBg === b }" :aria-label="b" @click="setCalBg(b)"></button></div>
             <div class="grid">
               <small v-for="w in '一二三四五六日'" :key="w">{{ w }}</small>
               <button

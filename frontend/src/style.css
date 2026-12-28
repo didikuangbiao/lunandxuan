@@ -1734,3 +1734,15 @@ main .empty { font-size: var(--fs-body); color: var(--ink-2); padding: 24px 0; }
 /* hide scrollbars */
 html, body, main, * { scrollbar-width: none !important; -ms-overflow-style: none !important; }
 *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+
+/* memory page polish + calendar seasonal backgrounds */
+main .calendar.cal-spring .between { background-image: url("./art/cal-spring.jpg") !important; background-size: cover !important; background-position: center 30% !important; }
+main .calendar.cal-summer .between { background-image: url("./art/picnic-watercolor.jpg") !important; background-size: cover !important; background-position: center 30% !important; }
+main .calendar.cal-autumn .between { background-image: url("./art/rooms/autumn.jpg") !important; background-size: cover !important; background-position: center 30% !important; }
+main .calendar.cal-winter .between { background-image: url("./art/cal-winter.jpg") !important; background-size: cover !important; background-position: center 30% !important; }
+.cal-dots { display: flex; gap: 6px; justify-content: flex-end; padding: 8px 4px 0; }
+.cal-dots button { width: 8px; height: 8px; border-radius: 50%; border: 0; padding: 0; background: #d8b48f; opacity: .45; }
+.cal-dots button.on { opacity: 1; background: #b94f40; transform: scale(1.25); }
+main .tabs button { display: inline-flex !important; flex-direction: column; align-items: center; gap: 2px; }
+main .memory-entries { margin: 24px 0 !important; }
+main.memories { padding-bottom: 140px !important; }

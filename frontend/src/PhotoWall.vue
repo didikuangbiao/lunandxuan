@@ -29,15 +29,15 @@ const name = (uid: number) => home.state?.users[uid - 1]?.name || "";
 .wall { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .wall button {
   padding: 0; border: 0; border-radius: 14px; overflow: hidden;
-  position: relative; aspect-ratio: 1; background: #f3e2cd;
+  position: relative; aspect-ratio: 3/4; background: #f3e2cd; border-radius: 16px;
 }
-.wall img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wall img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; display: block; }
 .wall small {
   position: absolute; left: 6px; bottom: 6px; color: #fff; font-weight: 700;
   text-shadow: 0 1px 4px #0009;
 }
 .big { display: grid; gap: 10px; text-align: center; }
-.big img { width: 100%; border-radius: 18px; }
+.big img { width: 100%; max-height: 62vh; object-fit: contain; border-radius: 18px; background: #f3e2cd; }
 .big p { margin: 0; font-weight: 700; }
 .big .body { font-weight: 400; color: #6b4f3a; }
 .muted { color: #896d5b; text-align: center; }

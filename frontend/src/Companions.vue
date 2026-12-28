@@ -128,11 +128,6 @@ defineExpose({ open, page });
       }}{{ live?.pulse ? " ♥" : live?.invited ? " ✧" : morning ? " ☀" : "" }}
     </span>
   </Teleport>
-  <div v-if="memory && !inside" class="companions">
-    <button @click="open('声音日记')">声音日记</button
-    ><button @click="open('偷偷想你')">想念纪念卡</button
-    ><button @click="open('爱情花园')">回忆花园</button>
-  </div>
   <Stars
     v-if="page === '指尖相遇'"
     v-model="point"
