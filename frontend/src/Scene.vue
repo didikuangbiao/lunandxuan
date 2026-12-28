@@ -123,8 +123,8 @@ const poseFor = (id: number): Pose => {
 const fxStyle = (n: number) => ({
   left: ((n * 53) % 100) + "%",
   top: 55 + ((n * 29) % 40) + "%",
-  animationDelay: -(n * 0.7) + "s",
-  animationDuration: 5 + (n % 5) + "s",
+  animationDelay: -((n * 3.7) % 18) + "s",
+  animationDuration: 14 + (n % 7) + "s",
 });
 const starStyle = (n: number) => ({
   left: ((n * 37) % 96) + "%",
@@ -147,6 +147,10 @@ const dropStyle = (n: number) => {
     animationDuration: (snow ? 7 + r(4) * 7 : 0.7 + r(4) * 0.6) + "s",
     animationDelay: -(r(5) * (snow ? 14 : 1.3)) + "s",
   };
+};
+const petalStyle = (n: number) => {
+  const r = (seed: number) => { const x = Math.sin(n * 91.7 + seed * 271.3) * 43758.5453; return x - Math.floor(x); };
+  return { left: r(1) * 100 + "%", animationDuration: 11 + r(2) * 9 + "s", animationDelay: -(r(3) * 20) + "s", opacity: 0.5 + r(4) * 0.5 };
 };
 const heartStyle = (n: number) => ({
   left: 30 + ((n * 17) % 42) + "%",
@@ -200,7 +204,7 @@ function onTap(id: number) {
       }}{{ sky.temp !== undefined ? " " + sky.temp + "°" : "" }}
     </button>
     <div v-if="celebrate" class="petals" aria-hidden="true">
-      <i v-for="n in 22" :key="n" :style="dropStyle(n)"></i>
+      <i v-for="n in 14" :key="n" :style="petalStyle(n)"></i>
     </div>
     <div v-if="hug" class="hug-hearts" aria-hidden="true">
       <i v-for="n in 12" :key="n" :style="heartStyle(n)">♥</i>

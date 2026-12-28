@@ -1750,7 +1750,7 @@ main.memories { padding-bottom: 140px !important; }
 .scene .actor { opacity: 1 !important; visibility: visible !important; }
 
 /* realistic slow falling */
-.scene .petals i { animation-duration: 14s !important; animation-timing-function: ease-in-out !important; }
+.scene .petals i { animation-timing-function: ease-in-out !important; }
 .scene .precip i { animation-duration: 16s !important; }
 .scene.wx-rain .precip i { animation-duration: 1.6s !important; }
-.scene .fx-layer i { animation-duration: 18s !important; }
+
