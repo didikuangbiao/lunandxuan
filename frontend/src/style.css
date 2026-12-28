@@ -1114,8 +1114,20 @@ main.today, main.memories { animation: page-in 0.35s ease both; }
 }
 .meet-bar b { display: block; height: 100%; background: var(--rose); border-radius: 99px; }
 .empty img { width: 200px; border-radius: 22px; mix-blend-mode: multiply; }
-main.night {
-  filter: brightness(0.92) saturate(0.94);
+/* Night tint as a fixed overlay, never a filter on main: a filter
+   (or transform) on main makes it the containing block for fixed
+   descendants, so fullscreen layers (room/stars/sheets) laid out
+   relative to the scrolled page instead of the viewport. The
+   overlay keeps the same dimmed, desaturated feel (~brightness
+   .92) over ordinary content and fullscreen scenes, sits below
+   sheets/nav/world, and never intercepts touches. */
+main.night::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  pointer-events: none;
+  background: rgba(28, 34, 66, 0.09);
 }
 main.night .sheet, main.night section, main.night article {
   background-color: #fdf3e3;
@@ -1795,7 +1807,7 @@ main { padding-left: var(--pad) !important; padding-right: var(--pad) !important
 main h1, main h2 { font-size: 20px !important; font-weight: 800; letter-spacing: .01em; }
 main p, main button, main input, main textarea { font-size: 15px; }
 main small, main .note, main .aux, main time { font-size: 12px !important; color: var(--ink-2) !important; }
-main section, main .card, main .panel, main .memory-entries { margin-top: var(--gap); margin-bottom: var(--gap); }
+main section:not(.stars), main .card, main .panel, main .memory-entries { margin-top: var(--gap); margin-bottom: var(--gap); }
 main .card, main .panel, main .scene { border-radius: var(--r-card) !important; box-shadow: var(--shadow); }
 main button.primary, main .primary-action, .chat .send {
   border-radius: 999px !important; background: var(--accent) !important; color: #fff !important;

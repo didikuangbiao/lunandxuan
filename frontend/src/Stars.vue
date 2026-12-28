@@ -92,6 +92,7 @@ function pos(p: Point) {
 <style scoped>
 .stars {
   position: fixed;
+  margin: 0;
   inset: 0;
   z-index: 7;
   background:
