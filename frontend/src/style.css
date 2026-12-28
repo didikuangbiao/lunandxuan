@@ -1839,7 +1839,7 @@ nav .nav-icon { width: 24px; height: 24px; object-fit: contain; }
   border-top: 1px solid rgba(140, 90, 40, .08);
   padding-left: var(--pad) !important; padding-right: var(--pad) !important;
 }
-.chat input[type="text"], .chat input:not([type]) { border-radius: 999px !important; font-size: 15px; }
+.chat input[type="text"], .chat input:not([type]) { border-radius: 999px !important; font-size: 16px; }
 .chat .chat-icon { width: 30px; height: 30px; object-fit: contain; }
 
 /* smooth page switching */
@@ -1847,7 +1847,6 @@ main, .chat { animation: page-in .28s ease both; }
 @keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { main, .chat { animation: none; } }
 
-body.kb-open nav { display: none !important; }
-
-.chat footer { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
-body.kb-open .chat footer { padding-bottom: 10px !important; }
+/* Keyboard open (visual-viewport shrink, set by Chat.vue): nav hides and
+   the input bar reserves nothing beyond its own padding. */
+body.chat-kb nav { display: none !important; }
