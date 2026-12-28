@@ -270,6 +270,7 @@ function onTap(id: number) {
   aspect-ratio: 1.5;
   isolation: isolate;
   overflow: hidden;
+  border-radius: 24px;
   background: url("./art/picnic-watercolor.jpg") center/cover;
   transition: filter 1.2s ease;
 }
