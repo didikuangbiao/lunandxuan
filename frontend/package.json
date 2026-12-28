@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "test": "node --experimental-strip-types --test tests/date.mjs tests/push.mjs tests/viewport.mjs tests/chat-sync.mjs tests/recorder.mjs tests/store-merge.mjs"
+    "test": "node --experimental-strip-types --test tests/date.mjs tests/push.mjs tests/viewport.mjs tests/chat-sync.mjs tests/recorder.mjs tests/store-merge.mjs tests/submission.mjs"
   },
   "dependencies": {
     "jsqr": "1.4.0",

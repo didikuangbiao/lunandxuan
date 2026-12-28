@@ -529,16 +529,37 @@ def register(app, auth, now, zone, clean_photo):
                 mime = "image/jpeg"
         if kind == "voice":
             require(mime and mime.startswith("audio/") and not due, "请先录音")
-            push.enqueue(db, u, "voice", t)
         require(body.strip() or media, "请放入礼物")
         rid = idempotent.request_id(request_id)
         old = idempotent.existing(db, "keepsakes", u, rid)
         if old:
+            # Same id is only a duplicate when the whole snapshot
+            # matches, attachment bytes included. Different content
+            # under a reused id is a conflict: store nothing, notify
+            # nobody, and let the client keep its draft for resubmit.
+            same_due = (
+                old["due"] == due
+                or (due <= old["at"] and old["due"] == old["at"])
+            )
+            require(
+                old["kind"] == kind
+                and old["spot"] == spot
+                and old["body"] == body.strip()
+                and same_due
+                and old["mime"] == mime
+                and old["media"] == media,
+                "这份内容已保存，内容不同请重新提交",
+                409,
+            )
             return {"id": old["id"], "duplicate": True}
         cur = db.execute(
             "INSERT INTO keepsakes(uid,kind,spot,body,at,due,mime,media,client_id) VALUES(?,?,?,?,?,?,?,?,?)",
             (u, kind, spot, body.strip(), t, max(t, due), mime, media, rid),
         )
+        # Notify only after the new record is confirmed inserted;
+        # duplicates and conflicts above never reach the push queue.
+        if kind == "voice":
+            push.enqueue(db, u, "voice", t)
         return {"id": cur.lastrowid, "duplicate": False}
 
     @app.get("/api/keepsakes/{key}")

@@ -14,7 +14,9 @@ const body = ref("");
 const due = ref("");
 // One request id per draft: a retry after a network failure reuses it, so
 // the server dedupes instead of burying the capsule twice. The draft and
-// id are kept until the server confirms the save.
+// id are kept until the server confirms the save; if the draft is edited
+// after a lost response, the store rebinds a fresh id to the new content
+// snapshot instead of reusing this one for different content.
 let draftId = "";
 async function bury() {
   if (!body.value.trim() || !due.value) return home.toast("写点什么，并选日期");
@@ -63,9 +65,18 @@ const rounds = computed(() => {
 const waiting = computed(
   () => rounds.value[0] && rounds.value[0].mine !== undefined && rounds.value[0].theirs === undefined,
 );
+// One immutable snapshot per unconfirmed throw. If the response is
+// lost, retrying reuses the same choice + request_id, so the server
+// returns the recorded round even if the peer has since played —
+// it can never open a new round. The snapshot clears only when the
+// server confirms; until then any tap retries the pending throw.
+let pendingThrow: { choice: number; request_id: string } | null = null;
 async function play(choice: number) {
-  if (await home.send("rps", { choice, request_id: crypto.randomUUID() }))
+  pendingThrow ??= { choice, request_id: crypto.randomUUID() };
+  if (await home.send("rps", { ...pendingThrow })) {
+    pendingThrow = null;
     home.toast("出拳啦，等对方");
+  }
 }
 
 // 年度回顾

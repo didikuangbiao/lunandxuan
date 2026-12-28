@@ -1,0 +1,135 @@
+"""Round-03 item 1: voice/gift must never report false success.
+
+Two same-name, same-length, different-content WAVs are distinct
+submissions. A lost-response retry of the identical snapshot reuses
+its request_id and must store once / notify once. The same id with
+different content is a 409 (draft kept client-side), never a silent
+duplicate, and must not notify.
+"""
+import unittest
+from contextlib import closing
+
+import test_home
+
+main = test_home.main
+
+
+def wav(fill):
+    # Same name/length, different bytes; only the RIFF signature is checked.
+    return b"RIFF" + (100).to_bytes(4, "little") + b"WAVEfmt " + bytes([fill]) * 92
+
+
+class KeepsakeFalseSuccess(unittest.TestCase):
+    setUp = test_home.Home.setUp
+
+    def post_voice(self, client, data, rid, kind="voice", **fields):
+        return client.post(
+            "/api/keepsakes",
+            data={"kind": kind, "request_id": rid, **fields},
+            files={"file": ("voice.wav", data, "audio/wav")},
+        )
+
+    def counts(self):
+        with closing(main.connect()) as db:
+            rows = db.execute("SELECT count(*) FROM keepsakes").fetchone()[0]
+            voice_alerts = db.execute(
+                "SELECT count(*) FROM alerts WHERE kind='voice'"
+            ).fetchone()[0]
+        return rows, voice_alerts
+
+    def test_rerecord_same_name_same_length_both_retrievable(self):
+        first, second = wav(1), wav(2)
+        self.assertEqual(len(first), len(second))
+        # First POST lands; its response is "lost". User re-records and
+        # submits the new clip: a new snapshot id, so both must be kept.
+        r1 = self.post_voice(self.a, first, "voice-snap-0001")
+        self.assertEqual(r1.status_code, 200, r1.text)
+        r2 = self.post_voice(self.a, second, "voice-snap-0002")
+        self.assertEqual(r2.status_code, 200, r2.text)
+        id1, id2 = r1.json()["id"], r2.json()["id"]
+        self.assertNotEqual(id1, id2)
+        # Each attachment is retrievable byte-for-byte, by recipient too.
+        self.assertEqual(self.b.get(f"/api/keepsakes/{id1}").content, first)
+        self.assertEqual(self.b.get(f"/api/keepsakes/{id2}").content, second)
+        self.assertEqual(self.counts(), (2, 2))
+        # Exact retries (same snapshot id + content) store/notify once.
+        for data, rid, kid in ((first, "voice-snap-0001", id1),
+                               (second, "voice-snap-0002", id2)):
+            retry = self.post_voice(self.a, data, rid)
+            self.assertEqual(retry.status_code, 200, retry.text)
+            self.assertEqual(retry.json(), {"id": kid, "duplicate": True})
+        self.assertEqual(self.counts(), (2, 2))
+
+    def test_same_id_different_content_409_no_notify_draft_recoverable(self):
+        first, second = wav(3), wav(4)
+        r1 = self.post_voice(self.a, first, "voice-snap-0010")
+        self.assertEqual(r1.status_code, 200, r1.text)
+        # Same id, different attachment: conflict, nothing stored/notified.
+        clash = self.post_voice(self.a, second, "voice-snap-0010")
+        self.assertEqual(clash.status_code, 409, clash.text)
+        self.assertEqual(self.counts(), (1, 1))
+        # Draft was kept; resubmitting it under a fresh id succeeds and
+        # both attachments remain retrievable.
+        r2 = self.post_voice(self.a, second, "voice-snap-0011")
+        self.assertEqual(r2.status_code, 200, r2.text)
+        self.assertEqual(
+            self.b.get(f"/api/keepsakes/{r1.json()['id']}").content, first)
+        self.assertEqual(
+            self.b.get(f"/api/keepsakes/{r2.json()['id']}").content, second)
+        self.assertEqual(self.counts(), (2, 2))
+
+    def test_same_id_changed_fields_409(self):
+        data = wav(5)
+        r1 = self.post_voice(self.a, data, "gift-snap-0001", kind="gift",
+                             body="给你的", spot="沙发")
+        self.assertEqual(r1.status_code, 200, r1.text)
+        for fields in ({"body": "改过的", "spot": "沙发"},
+                       {"body": "给你的", "spot": "窗台"},
+                       {"body": "给你的", "spot": "沙发",
+                        "due": self.clock + 3600}):
+            clash = self.post_voice(self.a, data, "gift-snap-0001",
+                                    kind="gift", **fields)
+            self.assertEqual(clash.status_code, 409, (fields, clash.text))
+        # Identical gift retry is a duplicate, not a second gift.
+        retry = self.post_voice(self.a, data, "gift-snap-0001", kind="gift",
+                                body="给你的", spot="沙发")
+        self.assertEqual(retry.json(),
+                         {"id": r1.json()["id"], "duplicate": True})
+        rows, voice_alerts = self.counts()
+        self.assertEqual((rows, voice_alerts), (1, 0))
+
+    def test_rps_lost_response_retry_after_peer_played_no_new_round(self):
+        mine = self.a.post("/api/rps", json={"choice": 0,
+                                             "request_id": "rps-snap-0001"})
+        self.assertEqual(mine.status_code, 200, mine.text)
+        peer = self.b.post("/api/rps", json={"choice": 1,
+                                             "request_id": "rps-snap-0002"})
+        self.assertEqual(peer.status_code, 200, peer.text)
+        self.assertEqual(mine.json()["round"], peer.json()["round"])
+        # My response was lost; peer has since played. Retrying the same
+        # snapshot must return the recorded round, not open a new one.
+        retry = self.a.post("/api/rps", json={"choice": 0,
+                                              "request_id": "rps-snap-0001"})
+        self.assertEqual(retry.status_code, 200, retry.text)
+        self.assertEqual(retry.json()["round"], mine.json()["round"])
+        self.assertTrue(retry.json()["duplicate"])
+        with closing(main.connect()) as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM rps").fetchone()[0], 2)
+            self.assertEqual(
+                db.execute("SELECT count(DISTINCT round) FROM rps")
+                .fetchone()[0], 1)
+            alerts = db.execute(
+                "SELECT count(*) FROM alerts WHERE kind='rps'").fetchone()[0]
+        self.assertEqual(alerts, 2)  # one per genuine play, retry adds none
+        # Same id, different choice: conflict, still no new round.
+        clash = self.a.post("/api/rps", json={"choice": 2,
+                                              "request_id": "rps-snap-0001"})
+        self.assertEqual(clash.status_code, 409, clash.text)
+        with closing(main.connect()) as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM rps").fetchone()[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

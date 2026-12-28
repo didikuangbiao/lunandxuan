@@ -1,6 +1,11 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import { mergeList, noteDeletions } from "./storeMerge";
+import {
+  SubmissionIds,
+  fingerprintFormData,
+  fingerprintJson,
+} from "./submission";
 export type Note = { uid: number; body: string };
 export type Diary = Note & { photo: string | null; day: string };
 export type Mood = Note & { weather: number; day: string };
@@ -75,7 +80,7 @@ export const useHome = defineStore("home", () => {
     timer = 0;
   const cursors: Record<string, string | null> = {};
   const tombstones = new Set<string>();
-  const pendingIds = new Map<string, string>();
+  const submissions = new SubmissionIds();
   function toast(message: string) {
     notice.value = message;
     clearTimeout(timer);
@@ -104,7 +109,7 @@ export const useHome = defineStore("home", () => {
         } else {
           // Account switch / logout: isolate caches and cursors.
           for (const k of Object.keys(cursors)) delete cursors[k];
-          tombstones.clear(); pendingIds.clear();
+          tombstones.clear(); submissions.clear();
         }
         state.value = data;
         error.value = "";
@@ -149,32 +154,60 @@ export const useHome = defineStore("home", () => {
   async function send(path: string, body?: unknown, method = "POST") {
     if (busy.value) { toast("稍等一下"); return false; }
     busy.value = true;
-    // request_id: same submission retry (incl. lost response) reuses
-    // the id; different content gets a new one; success clears it.
-    let fingerprint = "";
-    if (method === "POST") {
-      if (body instanceof FormData) {
-        fingerprint = path + "|" + [...body.entries()].map(([k, v]) => k + "=" + (v instanceof File ? v.name + v.size : v)).join("&");
-        if (!body.has("request_id")) {
-          const rid = pendingIds.get(fingerprint) || crypto.randomUUID();
-          pendingIds.set(fingerprint, rid); body.append("request_id", rid);
-        }
-      } else {
-        const obj: any = body && typeof body === "object" ? { ...(body as any) } : {};
-        fingerprint = path + "|" + JSON.stringify(obj);
-        if (!obj.request_id) {
-          obj.request_id = pendingIds.get(fingerprint) || crypto.randomUUID();
-          pendingIds.set(fingerprint, obj.request_id);
-        }
-        body = obj;
-      }
-    }
+    // Immutable submission snapshot: the request_id is bound to a
+    // content hash of exactly what is sent. Retrying the identical
+    // snapshot (incl. after a lost response) reuses the id;
+    // re-recording, swapping an attachment or editing a field hashes
+    // differently and gets a new id. Confirmed success clears the
+    // binding; a 409 releases it so the kept draft can be resubmitted
+    // under a fresh id instead of conflicting forever.
+    let fingerprint = "", requestId = "";
     try {
+      if (method === "POST") {
+        try {
+          if (body instanceof FormData) {
+            const snapshot = new FormData();
+            for (const [name, value] of body.entries())
+              snapshot.append(name, value);
+            fingerprint = await fingerprintFormData(path, snapshot);
+            const explicit = snapshot.get("request_id");
+            requestId = submissions.assign(
+              fingerprint,
+              typeof explicit === "string" && explicit ? explicit : undefined,
+            );
+            snapshot.set("request_id", requestId);
+            body = snapshot;
+          } else {
+            const obj: any =
+              body && typeof body === "object" ? { ...(body as any) } : {};
+            fingerprint = await fingerprintJson(path, obj);
+            requestId = submissions.assign(
+              fingerprint,
+              typeof obj.request_id === "string" && obj.request_id
+                ? obj.request_id
+                : undefined,
+            );
+            obj.request_id = requestId;
+            body = obj;
+          }
+        } catch {
+          // Hashing must never block the submission itself; an
+          // unhashable snapshot simply gets a one-off id.
+          fingerprint = "unhashable:" + crypto.randomUUID();
+          requestId = submissions.assign(fingerprint);
+          if (body instanceof FormData) body.set("request_id", requestId);
+          else if (body && typeof body === "object")
+            body = { ...(body as any), request_id: requestId };
+          else body = { request_id: requestId };
+        }
+      }
       await api(path, method, body);
-      if (fingerprint) pendingIds.delete(fingerprint);
+      if (fingerprint) submissions.confirm(fingerprint, requestId);
       await sync();
       return true;
     } catch (e: any) {
+      if (fingerprint && e.status === 409)
+        submissions.release(fingerprint, requestId);
       toast(e.status ? e.message : "网络中断，请刷新确认后再试");
       return false;
     } finally {
