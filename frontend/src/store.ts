@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import {
   SnapshotCache,
+  stageEarlierPages,
   recordId,
   type Deletion,
   type PageMeta,
@@ -241,14 +242,11 @@ export const useHome = defineStore("home", () => {
       busy.value = false;
     }
   }
-  async function historyPage(kind: RecordKind, me: number) {
-    const cursor = cache.cursor(kind);
-    if (cursor === null) return []; // complete snapshot / exhausted
+  let loadingEarlier = false;
+  async function historyPage(kind: RecordKind, cursor: string) {
     const query = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
     const data = await api(`history?kind=${kind}&limit=100${query}`);
-    if (state.value?.me !== me) return []; // account switched mid-fetch
-    cache.setCursor(kind, data.next_cursor);
-    return data.items as any[];
+    return { items: data.items as any[], next_cursor: data.next_cursor };
   }
   // Pull one older page of each long-lived record type into state.
   // Cursors start at the snapshot boundary from the page meta and
@@ -258,15 +256,21 @@ export const useHome = defineStore("home", () => {
   // (including a deletion) is respected instead of overwritten.
   async function loadEarlier() {
     const s = state.value;
-    if (!s) return 0;
+    if (!s || loadingEarlier) return 0; // no concurrent double-tap batches
+    loadingEarlier = true;
+    try {
     const kinds: RecordKind[] = ["diaries", "moods", "questions", "letters", "keepsakes"];
-    const pages = new Map<RecordKind, any[]>();
-    for (const kind of kinds) pages.set(kind, await historyPage(kind, s.me));
+    // Stage the whole batch first: a mid-batch failure commits no
+    // cursor and no merge, so retrying cannot skip a page.
+    const staged = await stageEarlierPages(cache, kinds, historyPage);
+    const pages = new Map<RecordKind, any[]>(
+      [...staged].map(([kind, page]) => [kind, page.items]),
+    );
     const target = state.value;
-    if (!target || target.me !== s.me) return 0;
+    if (!target || target.me !== s.me) return 0; // account switched mid-fetch
     let added = 0;
     const pull = <T,>(kind: RecordKind, list: T[]) => {
-      const page = cache.mergeEarlier(kind, list, pages.get(kind)!);
+      const page = cache.mergeEarlier(kind, list, pages.get(kind) ?? []);
       added += page.added;
       return page.items;
     };
@@ -280,8 +284,15 @@ export const useHome = defineStore("home", () => {
     target.questions.sort((a, b) => b.id - a.id);
     target.letters.sort((a, b) => b.due - a.due || b.id - a.id);
     if (target.life) target.life.keepsakes.sort((a, b) => b.id - a.id);
+    cache.commitEarlier(staged); // cursors advance with the merge, together
     if (!added) toast("已经是最早的记录啦");
     return added;
+    } catch {
+      toast("加载失败，点重试不会丢记录");
+      return 0;
+    } finally {
+      loadingEarlier = false;
+    }
   }
   // Exact-day fetch so calendar / last-year views work beyond page one.
   async function loadDay(day: string) {

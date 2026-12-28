@@ -157,3 +157,62 @@ test("cursor follows snapshot boundary until earlier pages load", () => {
   cache.merge("questions", [{ id: 70 }], [{ id: 60 }], meta(false, pad(45), "45"));
   assert.equal(cache.cursor("questions"), "30"); // paging position kept
 });
+
+test("earlier pages: mid-batch failure commits nothing, retry no miss/dup", async () => {
+  const { stageEarlierPages } = await import("../src/storeMerge.ts");
+  const cache = new SnapshotCache();
+  cache.beginSync(1, []);
+  cache.merge("diaries", [], [], meta(false, null, "d0"));
+  cache.merge("moods", [], [], meta(false, null, "m0"));
+  const calls = { diaries: 0, moods: 0 };
+  let failMoods = true;
+  const fetchPage = async (kind, cursor) => {
+    calls[kind]++;
+    if (kind === "moods" && failMoods) throw Error("offline");
+    return kind === "diaries"
+      ? { items: [{ day: "2025-12-31", uid: 1 }], next_cursor: null }
+      : { items: [{ day: "2025-12-31", uid: 1, weather: 1 }], next_cursor: null };
+  };
+  await assert.rejects(
+    stageEarlierPages(cache, ["diaries", "moods"], fetchPage));
+  // Nothing committed: cursors untouched, so retry refetches both.
+  assert.equal(cache.cursor("diaries"), "d0");
+  assert.equal(cache.cursor("moods"), "m0");
+  failMoods = false;
+  const staged = await stageEarlierPages(cache, ["diaries", "moods"], fetchPage);
+  assert.equal(calls.diaries, 2);
+  assert.equal(calls.moods, 2);
+  let diaries = [], moods = [];
+  diaries = cache.mergeEarlier("diaries", diaries, staged.get("diaries").items).items;
+  moods = cache.mergeEarlier("moods", moods, staged.get("moods").items).items;
+  cache.commitEarlier(staged);
+  assert.equal(diaries.length, 1);
+  assert.equal(moods.length, 1);
+  assert.equal(cache.cursor("diaries"), null);
+  assert.equal(cache.cursor("moods"), null);
+});
+
+test("earlier pages: 305 cross-day diaries page without miss or dup", async () => {
+  const { stageEarlierPages } = await import("../src/storeMerge.ts");
+  const cache = new SnapshotCache();
+  cache.beginSync(1, []);
+  const all = Array.from({ length: 305 }, (_, i) => {
+    const d = new Date(Date.UTC(2025, 0, 1 + i));
+    return { day: d.toISOString().slice(0, 10), uid: 1 };
+  }).reverse(); // newest first, like the server
+  cache.merge("diaries", all.slice(0, 5), [], meta(false, null, "5"));
+  let loaded = all.slice(0, 5);
+  const fetchPage = async (kind, cursor) => {
+    const start = Number(cursor);
+    const items = all.slice(start, start + 100);
+    return { items, next_cursor: start + 100 < all.length ? String(start + 100) : null };
+  };
+  let guard = 0;
+  while (cache.cursor("diaries") !== null && guard++ < 10) {
+    const staged = await stageEarlierPages(cache, ["diaries"], fetchPage);
+    loaded = cache.mergeEarlier("diaries", loaded, staged.get("diaries").items).items;
+    cache.commitEarlier(staged);
+  }
+  assert.equal(loaded.length, 305);
+  assert.equal(new Set(loaded.map((d) => d.day)).size, 305);
+});

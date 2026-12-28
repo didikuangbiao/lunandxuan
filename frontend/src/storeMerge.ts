@@ -185,6 +185,12 @@ export class SnapshotCache {
     this.cursors.set(kind, cursor);
   }
 
+  // Advance every staged cursor together, after the caller has
+  // merged the staged items into state in the same synchronous step.
+  commitEarlier(staged: Map<RecordKind, StagedPage>): void {
+    for (const [kind, page] of staged) this.setCursor(kind, page.next_cursor);
+  }
+
   // Append an older history page (or an exact-day fetch) without
   // duplicating loaded records or resurrecting deleted ones.
   mergeEarlier<T>(
@@ -199,4 +205,28 @@ export class SnapshotCache {
     });
     return { items: [...loaded, ...extra], added: extra.length };
   }
+}
+
+// One staged earlier page per kind. Fetching never mutates cursors
+// or lists: if any kind fails mid-batch, nothing is committed and a
+// retry refetches the whole batch, so no page can be skipped by a
+// cursor that advanced past data that was never merged.
+export type StagedPage = { items: any[]; next_cursor: string | null };
+
+export async function stageEarlierPages(
+  cache: SnapshotCache,
+  kinds: RecordKind[],
+  fetchPage: (kind: RecordKind, cursor: string) => Promise<StagedPage>,
+): Promise<Map<RecordKind, StagedPage>> {
+  const staged = new Map<RecordKind, StagedPage>();
+  for (const kind of kinds) {
+    const cursor = cache.cursor(kind);
+    if (cursor === undefined) continue; // kind not in snapshot yet
+    if (cursor === null) {
+      staged.set(kind, { items: [], next_cursor: null });
+      continue;
+    }
+    staged.set(kind, await fetchPage(kind, cursor));
+  }
+  return staged;
 }
