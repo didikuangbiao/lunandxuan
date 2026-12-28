@@ -49,7 +49,11 @@ async function playVoice(id: number) {
 }
 const fmt = (t: number) => new Date(t * 1000).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].created > 300;
-onMounted(() => { load(); timer = window.setInterval(load, 3000); });
+onMounted(() => { load(); timer = window.setInterval(load, 3000);
+  const vv = window.visualViewport;
+  const fit = () => { const el = document.querySelector('.chat') as HTMLElement; if (el && vv) { el.style.height = vv.height + 'px'; el.style.top = vv.offsetTop + 'px'; } scroll(); };
+  vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', fit); fit();
+});
 onUnmounted(() => clearInterval(timer));
 defineEmits(["exit"]);
 </script>
