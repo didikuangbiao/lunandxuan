@@ -10,12 +10,12 @@ async function add() {
   if (!body) return home.toast("写下想一起做的事");
   if (await home.send("wish-list", { body })) {
     text.value = "";
-    home.toast("愿望记下啦 ✨");
+    home.toast("愿望记下啦");
   }
 }
 async function toggle(id: number, done: number) {
   if (await home.send("wish-list/" + id, { done: !done }, "PUT"))
-    home.toast(done ? "重新放回愿望里" : "完成啦，太棒了 🎉");
+    home.toast(done ? "重新放回愿望里" : "完成啦，太棒了");
 }
 async function remove(id: number) {
   if (await home.send("wish-list/" + id, undefined, "DELETE"))
@@ -35,11 +35,11 @@ async function remove(id: number) {
       </button>
       <div>
         <p>{{ w.body }}</p>
-        <small>{{ name(w.uid) }} 写下的{{ w.done ? " · 已完成 🎉" : "" }}</small>
+        <small>{{ name(w.uid) }} 写下的{{ w.done ? " · 已完成" : "" }}</small>
       </div>
       <button class="del" aria-label="删除愿望" @click="remove(w.id)">✕</button>
     </article>
-    <p v-if="!wishes.length" class="muted">还没有愿望，写下第一个吧 🌠</p>
+    <p v-if="!wishes.length" class="muted">还没有愿望，写下第一个吧</p>
   </div>
 </template>
 <style scoped>

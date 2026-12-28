@@ -1498,3 +1498,54 @@ button, input, select, textarea { font-family: var(--font-round); }
   min-height: 40px !important;
 }
 .fortune svg { color: #c98a2d; vertical-align: -3px; }
+
+/* ---- 视觉统一 2026-12-28：顶栏衔接 + 手绘按钮 ---- */
+html, body {
+  background: #fff5e6 url("./art/paper.png") repeat !important;
+  background-size: 110px auto !important;
+}
+main { background: transparent; }
+main:not(.guest) { padding-top: calc(8px + env(safe-area-inset-top)); }
+.moods button:not(.primary-action),
+.memory-entries button {
+  background: #fffaf2 !important;
+  background-image: none !important;
+  border: 2px solid #d8b48f !important;
+  border-radius: 24px 20px 26px 19px !important;
+  color: #6b4a35 !important;
+  box-shadow: 0 2px 0 #e8cfae, 0 5px 12px #9e60331a !important;
+}
+.moods button.secondary-action {
+  border-style: dashed !important;
+  min-height: 40px !important;
+  font-size: 12px !important;
+  color: #8a6a52 !important;
+  box-shadow: none !important;
+}
+.moods button.primary-action { border: 2px solid #a33f31 !important; }
+.shortcuts {
+  display: grid !important;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  overflow: visible !important;
+  padding: 0 !important;
+  margin: 14px 0;
+}
+.shortcuts button {
+  min-width: 0;
+  padding: 12px 2px 10px !important;
+  font-size: 12px;
+  white-space: nowrap;
+  background: #fffaf2 !important;
+  border: 2px solid #d8b48f !important;
+  border-radius: 20px 17px 21px 16px !important;
+  color: #6b4a35 !important;
+  box-shadow: 0 2px 0 #e8cfae !important;
+}
+.shortcuts button svg { width: 24px; height: 24px; color: #c85a32; }
+.memory-entries button { display: flex; align-items: center; justify-content: center; gap: 7px; }
+.memory-entries button svg { width: 20px; height: 20px; color: #c85a32; }
+.presence, .perfect { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.presence svg, .perfect svg { width: 17px; height: 17px; }
+main.today .moods, main.today .meet, main.today .fortune { margin-top: 14px; margin-bottom: 0; }
+main.today .between { margin: 14px 0 10px; }

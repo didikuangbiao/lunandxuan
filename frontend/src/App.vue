@@ -141,11 +141,11 @@ const presence = computed(() => {
   void clockTick.value;
   const other = s.value.users.find((u) => u.id !== s.value.me);
   if (!other) return "";
-  if (live?.value?.online) return other.name + "正在陪你 💗";
+  if (live?.value?.online) return other.name + "正在陪你";
   const seen = other.last_seen;
   if (!seen) return "";
   const mins = Math.max(0, Math.floor((Date.now() / 1000 - seen) / 60));
-  if (mins < 2) return other.name + "刚刚来过 💗";
+  if (mins < 2) return other.name + "刚刚来过";
   if (mins < 60) return other.name + " " + mins + " 分钟前来过";
   if (mins < 1440) return other.name + " " + Math.floor(mins / 60) + " 小时前来过";
   return other.name + " " + Math.floor(mins / 1440) + " 天前来过";
@@ -156,11 +156,11 @@ const perfectDay = computed(() => {
   return (moodUids.has(1) && moodUids.has(2)) || (diaryUids.has(1) && diaryUids.has(2));
 });
 const shortcuts = [
-  { label: "偷偷想你", icon: "♡" },
-  { label: "双人卧室", icon: "🌙" },
-  { label: "我们的猫", icon: "🐱" },
-  { label: "爱情花园", icon: "🌻" },
-  { label: "指尖相遇", icon: "✨" },
+  { label: "偷偷想你", icon: "爱心轮廓" },
+  { label: "双人卧室", icon: "月亮" },
+  { label: "我们的猫", icon: "猫" },
+  { label: "爱情花园", icon: "花" },
+  { label: "指尖相遇", icon: "指尖" },
 ];
 const text = ref(""),
   token = ref(""),
@@ -612,7 +612,7 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <main :class="{ guest: !s, today: s && !page, memories: s && page, night }" @touchstart.passive="onTouchStart" @touchmove.passive="onTouchMove" @touchend.passive="onTouchEnd" :style="{ transform: dragX ? `translateX(${dragX}px)` : undefined, transition: dragging ? 'none' : 'transform 0.38s cubic-bezier(0.22,0.9,0.3,1)' }">
+  <main :class="{ guest: !s, today: s && !page, memories: s && page, night }">
     <button v-if="home.error" class="error" @click="home.sync()">
       {{ home.error }}
     </button>
@@ -685,8 +685,8 @@ onUnmounted(() => {
             @tap="tap"
             @enter="immersive = true"
           />
-          <p v-if="presence" class="presence">{{ presence }}</p>
-          <p v-if="perfectDay" class="perfect">今天圆满了 🎉</p>
+          <p v-if="presence" class="presence"><Sketch name="爱心轮廓" />{{ presence }}</p>
+          <p v-if="perfectDay" class="perfect"><Sketch name="星星" />今天圆满了</p>
           <p class="fortune"><Sketch name="星星" /> 今日一签 · {{ fortune }}</p>
           <button class="meet" @click="show('设置')">
             <template v-if="meetIn > 0">
@@ -728,7 +728,7 @@ onUnmounted(() => {
         </div>
         <div class="shortcuts">
           <button v-for="sc in shortcuts" :key="sc.label" @click="companions?.open(sc.label)">
-            <span>{{ sc.icon }}</span>{{ sc.label }}
+            <Sketch :name="sc.icon" />{{ sc.label }}
           </button>
         </div>
         <p class="note" v-for="m in moods.filter((m) => m.body)" :key="m.uid">
@@ -828,8 +828,8 @@ onUnmounted(() => {
           </button>
         </div>
         <div class="memory-entries">
-          <button @click="show('照片墙')">📷 照片墙</button>
-          <button @click="show('愿望清单')">🌠 愿望清单</button>
+          <button @click="show('照片墙')"><Sketch name="相机" />照片墙</button>
+          <button @click="show('愿望清单')"><Sketch name="星星" />愿望清单</button>
         </div>
         <template v-if="filter === '日历'">
           <section class="calendar">
@@ -958,7 +958,7 @@ onUnmounted(() => {
           <p class="world-hint">点一点我们，陪你待一会儿</p>
         </div>
       </Transition>
-      <Teleport to="body"><nav v-if="!panel && !inside && !immersive" @touchstart.passive="navTouchStart" @touchmove.passive="navTouchMove">
+      <Teleport to="body"><nav v-if="!panel && !inside && !immersive">
         <button :class="{ active: !page }" @click="go(0)">
           <img src="./art/home.png" alt="" />今天</button
         ><button :class="{ active: page }" @click="go(1)">

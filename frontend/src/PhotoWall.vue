@@ -22,7 +22,7 @@ const name = (uid: number) => home.state?.users[uid - 1]?.name || "";
         <small>{{ d.day.slice(5).replace("-", "/") }}</small>
       </button>
     </div>
-    <p v-else class="muted">还没有照片，在日记里留下第一张吧 📷</p>
+    <p v-else class="muted">还没有照片，在日记里留下第一张吧</p>
   </template>
 </template>
 <style scoped>

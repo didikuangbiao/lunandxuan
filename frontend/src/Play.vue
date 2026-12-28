@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Sketch from "./Sketch.vue";
 import { computed, ref } from "vue";
 import { useHome } from "./store";
 import type { Life } from "./life";
@@ -112,7 +113,7 @@ function makePoster() {
   const [y, m] = month.split("-");
   ctx.fillText(y + " 年 " + Number(m) + " 月 · 我们的回顾", W / 2, 195);
   ctx.font = "40px sans-serif";
-  ctx.fillText("💗", W / 2, 265);
+  ctx.fillText("♥", W / 2, 265);
   rows.forEach(([label, value], i) => {
     const col = i % 2, row = Math.floor(i / 2);
     const x = 70 + col * 330, yy = 330 + row * 185;
@@ -145,7 +146,7 @@ function makePoster() {
       <article v-for="c in life?.capsules" :key="c.id" class="capsule">
         <strong>{{ names[c.uid - 1] }} 的胶囊</strong>
         <p v-if="c.body">{{ c.body }}</p>
-        <p v-else>🔒 {{ fmt(c.due) }} 才能打开</p>
+        <p v-else><Sketch name="保密" /> {{ fmt(c.due) }} 才能打开</p>
       </article>
       <p v-if="!life?.capsules.length" class="muted">还没有胶囊，埋下第一个吧。</p>
     </div>

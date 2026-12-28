@@ -62,7 +62,7 @@ async function tapFlower(f: any) {
                 <ellipse v-else cx="40" cy="40" rx="10" ry="14" :fill="colors[s.life.flowers[i - 1].type]" />
               </svg>
               <small>{{ s.life.flowers[i - 1].day || flowers[s.life.flowers[i - 1].type] }}</small>
-              <small class="water">{{ s.life.flowers[i - 1].watered === s.today ? "已浇水💧" : "点我浇水" }}</small>
+              <small class="water">{{ s.life.flowers[i - 1].watered === s.today ? "已浇水" : "点我浇水" }}</small>
             </button>
           </template>
           <button v-else class="empty" @click="ritual('plant', type)">＋<small>空地</small></button>
