@@ -560,7 +560,7 @@ async function logout() {
   if (
     confirm("确定退出当前设备吗？未绑定手机号时需要新邀请链接才能重新登录。")
   ) {
-    if (await home.send("logout")) location.replace("/");
+    clearInterval(chatTimer); if (await home.send("logout")) location.replace("/");
   }
 }
 function openNotice(section: string) {
@@ -586,13 +586,14 @@ async function onPush(event: MessageEvent) {
   if (event.data.type === "day-open") openNotice(event.data.section);
 }
 let timer = 0;
+let chatTimer = 0;
 let clockTimer = 0;
 function refresh() {
   if (!document.hidden && home.state && !home.busy) home.sync();
 }
 onMounted(async () => {
-  const pollChat = async () => { if (chatOpen.value) return; const after = Number(localStorage.getItem("chat-read") || 0); const r = await fetch(`/api/chat?after=${after}`, { credentials: "include" }).catch(() => null); if (r?.ok) { const list = await r.json(); chatUnread.value = list.filter((m: any) => m.uid !== s.value?.me).length; } };
-  pollChat(); setInterval(pollChat, 5000);
+  const pollChat = async () => { if (chatOpen.value || document.hidden || !home.state) return; const r = await fetch(`/api/chat?after=2147483647&limit=1`, { credentials: "include" }).catch(() => null); if (r?.ok) chatUnread.value = (await r.json()).unread || 0; };
+  pollChat(); chatTimer = window.setInterval(pollChat, 5000);
   token.value = new URLSearchParams(location.hash.slice(1)).get("invite") || "";
   if (token.value) history.replaceState(null, "", "/");
   await home.sync();
@@ -618,6 +619,7 @@ watch(
   },
 );
 onUnmounted(() => {
+  clearInterval(chatTimer);
   navigator.serviceWorker?.removeEventListener("message", onPush);
   clearInterval(timer);
   clearInterval(clockTimer);

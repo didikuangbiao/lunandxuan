@@ -195,3 +195,60 @@ class Round01(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Round01Chat(unittest.TestCase):
+    setUp = test_home.Home.setUp
+
+    def seed(self, n=203):
+        with closing(main.connect()) as db, db:
+            for i in range(n):
+                db.execute(
+                    "INSERT INTO chat_messages(uid,kind,body,created) VALUES(?,?,?,?)",
+                    (1 + i % 2, "text", f"m{i}", self.clock + i),
+                )
+
+    def test_latest_page_paging_unread_read(self):
+        self.seed()
+        data = self.b.get("/api/chat?limit=50").json()
+        self.assertEqual(len(data["messages"]), 50)
+        self.assertEqual(data["messages"][-1]["body"], "m202")  # latest first screen
+        self.assertTrue(data["has_more"])
+        self.assertEqual(data["unread"], 102)  # all peer messages, not first 200
+        seen = [m["id"] for m in data["messages"]]
+        before = seen[0]
+        while True:
+            page = self.b.get(f"/api/chat?before={before}&limit=50").json()
+            seen = [m["id"] for m in page["messages"]] + seen
+            if not page["has_more"]:
+                break
+            before = page["messages"][0]["id"]
+        self.assertEqual(seen, list(range(1, 204)))  # no dup, no gap
+        r = self.b.put("/api/chat/read", json={"last_read": 99999}).json()
+        self.assertEqual((r["read"], r["unread"]), (203, 0))
+        r = self.b.put("/api/chat/read", json={"last_read": 10}).json()
+        self.assertEqual(r["read"], 203)  # monotonic, second device cannot rewind
+        self.assertEqual(self.a.get("/api/chat?limit=1").json()["unread"], 101)
+
+    def test_send_idempotent_and_mime(self):
+        form = {"kind": "text", "body": "hi", "request_id": "chat-0001"}
+        r1 = self.a.post("/api/chat", data=form)
+        r2 = self.a.post("/api/chat", data=form)  # retry, same snapshot id
+        self.assertEqual(r1.json()["id"], r2.json()["id"])
+        self.assertTrue(r2.json()["duplicate"])
+        bad = self.a.post(
+            "/api/chat", data={"kind": "voice", "request_id": "chat-0002"},
+            files={"file": ("v.mp4", b"not-audio", "audio/mp4")},
+        )
+        self.assertEqual(bad.status_code, 400)
+        good = self.a.post(
+            "/api/chat", data={"kind": "voice", "request_id": "chat-0003"},
+            files={"file": ("v.m4a", b"\x00\x00\x00\x18ftypM4A ", "audio/x-m4a")},
+        )
+        self.assertEqual(good.status_code, 200, good.text)
+        with closing(main.connect()) as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM chat_messages").fetchone()[0], 2)
+            self.assertEqual(
+                db.execute("SELECT mime FROM chat_messages WHERE kind='voice'")
+                .fetchone()[0], "audio/x-m4a")

@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS keepsakes(id INTEGER PRIMARY KEY AUTOINCREMENT,uid IN
 CREATE TABLE IF NOT EXISTS capsules(id INTEGER PRIMARY KEY AUTOINCREMENT,uid INTEGER,body TEXT,at INTEGER,due INTEGER,opened INTEGER DEFAULT 0,client_id TEXT);
 CREATE TABLE IF NOT EXISTS rps(id INTEGER PRIMARY KEY AUTOINCREMENT,uid INTEGER,choice INTEGER,at INTEGER,client_id TEXT);
 CREATE TABLE IF NOT EXISTS wish_list(id INTEGER PRIMARY KEY AUTOINCREMENT,uid INTEGER,body TEXT,done INTEGER DEFAULT 0,at INTEGER,client_id TEXT);
-CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,uid INTEGER,kind TEXT,body TEXT,created INTEGER,mime TEXT,media BLOB);
+CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,uid INTEGER,kind TEXT,body TEXT,created INTEGER,mime TEXT,media BLOB,client_id TEXT);
+CREATE TABLE IF NOT EXISTS chat_reads(uid INTEGER PRIMARY KEY,last_read INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS capsules_client ON capsules(uid,client_id) WHERE client_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS rps_client ON rps(uid,client_id) WHERE client_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS interactions_client ON interactions(uid,client_id) WHERE client_id IS NOT NULL;
@@ -98,3 +99,4 @@ CREATE UNIQUE INDEX IF NOT EXISTS letters_client ON letters(uid,client_id) WHERE
 CREATE UNIQUE INDEX IF NOT EXISTS questions_client ON questions(uid,client_id) WHERE client_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS keepsakes_client ON keepsakes(uid,client_id) WHERE client_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS wish_list_client ON wish_list(uid,client_id) WHERE client_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS chat_client ON chat_messages(uid,client_id) WHERE client_id IS NOT NULL;
