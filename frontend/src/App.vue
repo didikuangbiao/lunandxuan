@@ -976,8 +976,8 @@ onUnmounted(() => {
         </div>
       </Transition>
       <Teleport to="body"><Chat v-if="chatOpen" @exit="chatOpen = false" /></Teleport>
-      <Teleport to="body"><nav v-if="!panel && !inside && !immersive && !companions?.page && !chatOpen">
-        <button :class="{ active: !page }" @click="go(0)">
+      <Teleport to="body"><nav v-if="!panel && !inside && !immersive && !companions?.page">
+        <button :class="{ active: !page && !chatOpen }" @click="chatOpen = false; go(0)">
           <img class="nav-icon" src="./art/crayon/home.png" alt="" />今天</button
         ><button @click="chatOpen = true; chatUnread = 0">
           <span class="nav-chat"><img class="nav-icon" src="./art/crayon/chat-emoji.png" alt="" /><i v-if="chatUnread" class="red-dot">{{ chatUnread }}</i></span>聊天</button

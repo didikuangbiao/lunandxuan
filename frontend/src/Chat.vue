@@ -93,7 +93,7 @@ defineEmits(["exit"]);
   </div>
 </template>
 <style scoped>
-.chat{position:fixed;inset:0;z-index:60;background:#fcf0dd;display:flex;flex-direction:column;color:#6b4f3a}
+.chat{position:fixed;inset:0;bottom:0;z-index:40;padding-bottom:84px;background:#fcf0dd;display:flex;flex-direction:column;color:#6b4f3a}
 header{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 20px 12px;background:rgba(255,250,242,.72);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);border-bottom:1px solid rgba(140,90,40,.08)}
 header button{font-size:28px;background:none;border:0;color:#8a6a4f}header div{flex:1;text-align:center;display:grid}header b{color:#6b4f3a;font-weight:800;font-size:17px}header small{color:#a98a6d;font-size:11px}
 .msgs{flex:1;overflow-y:auto;padding:16px 20px;scrollbar-width:none}.msgs::-webkit-scrollbar{display:none}
