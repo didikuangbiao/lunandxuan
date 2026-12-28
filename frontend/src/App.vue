@@ -626,7 +626,7 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <main :class="{ guest: !s, today: s && !page, memories: s && page, night }">
+  <main v-show="!chatOpen" :class="{ guest: !s, today: s && !page, memories: s && page, night }">
     <button v-if="home.error" class="error" @click="home.sync()">
       {{ home.error }}
     </button>
