@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({});
 const errors = [];
 const url = "http://localhost:8037";
 const secret = randomUUID();

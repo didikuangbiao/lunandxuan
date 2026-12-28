@@ -1,7 +1,7 @@
 // Opt-in localhost smoke test. Never call the real subscribe or permission prompt.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({});
 try {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },

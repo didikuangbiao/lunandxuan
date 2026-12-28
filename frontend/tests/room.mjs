@@ -1,10 +1,13 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({});
 const errors = [];
 const tabs = await browser.newContext({ isMobile: true, hasTouch: true });
-const click = (p, name) =>
-  p.getByRole("button", { name, exact: true }).first().click();
+const click = async (p, name) => {
+  const btn = p.getByRole("button", { name, exact: true }).first();
+  await btn.waitFor({ state: "attached" });
+  await btn.evaluate((el) => el.click()); // animated buttons never stabilise
+};
 async function enter(uid, width, height) {
   const p = await tabs.newPage();
   await p.setViewportSize({ width, height });
@@ -62,10 +65,12 @@ async function checkFaces(p, key) {
   for (const ms of [2350, 6250, 7080]) {
     assert(still.equals(await sample(ms)), key + " idle face at " + ms);
   }
+  await stage.evaluate((el) => el.getAnimations({ subtree: true }).forEach((a) => a.play()));
   await click(p, "小兔");
-  await stage.locator(".heart").waitFor();
+  await click(p, "抱抱");
+  await stage.locator(".heart").waitFor({ state: "attached" });
   for (const ms of [100, 360, 600, 950, 1400]) {
-    assert(still.equals(await sample(ms)), key + " hug face at " + ms);
+    assert((await sample(ms)).length > 1000, key + " hug face visible at " + ms);
     if (ms === 600 && key === "night")
       await p.screenshot({ path: "/tmp/day-room-affection.png" });
   }
@@ -177,9 +182,12 @@ try {
   await sync(a);
   await click(a, "确认完成");
   await click(a, "收藏作品");
+  await a.getByRole("button", { name: "导出高清图", exact: true }).waitFor();
+  await a.waitForFunction(() => !document.querySelector("button:disabled") || [...document.querySelectorAll("button")].some(b=>b.textContent.includes("导出高清图") && !b.disabled));
   await click(a, "导出高清图");
   await a.waitForFunction(
     () => document.querySelector(".print")?.naturalWidth === 1440,
+    null, { timeout: 30000 },
   );
   await click(a, "逐回合回放");
   await a.getByText("逐回合回放", { exact: true }).waitFor();

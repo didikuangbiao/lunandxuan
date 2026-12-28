@@ -1769,7 +1769,7 @@ main button { color: #5a4030; }
 button { transition: transform .15s ease, opacity .15s ease; }
 button:active { transform: scale(.96); }
 .scene .actor img { will-change: opacity; }
-@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* sunrise sunset glow */
 .scene.phase-dawn::after, .scene.phase-dusk::after {

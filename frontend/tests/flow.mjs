@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({});
 const errors = [];
 const url = "http://127.0.0.1:8037";
 const click = async (p, t) => {
@@ -79,14 +79,17 @@ try {
     await page
       .locator(".actor img")
       .evaluateAll((els) => Promise.all(els.map((img) => img.decode())));
-    for (const part of [".bear .face", ".arm", ".head", ".ears"]) {
+    for (const part of [".rig-sprite .sprite-in", ".rig-sprite .ground"]) {
       assert(
         await page
           .locator(part)
-          .evaluate((el) =>
-            el
-              .getAnimations()
-              .some((animation) => animation.playState === "running"),
+          .evaluateAll((els) =>
+            els.length >= 2 &&
+            els.every((el) =>
+              el
+                .getAnimations()
+                .some((animation) => animation.playState === "running"),
+            ),
           ),
       );
     }
@@ -98,6 +101,8 @@ try {
       0,
     );
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.locator(".actions").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
     assert(
       await page
         .locator(".actions")
@@ -115,15 +120,19 @@ try {
     }),
   );
   await a.screenshot({ path: "/tmp/day-flower.png" });
+  await a.evaluate(() => window.scrollTo(0, 0));
   await click(a, "回忆");
+  await a.evaluate(() => window.scrollTo(0, 0));
   await capture(a, "empty-calendar");
   for (const tab of categories) {
     await click(a, tab);
-    await a.locator(".empty").waitFor();
+    await a.waitForFunction(() => document.querySelector(".empty") || document.querySelector(".prints") || document.body.innerText.includes("加载更早的记录"));
     await capture(a, "empty-" + tab);
   }
   await click(a, "今天");
-  await click(a, "抱抱对方");
+  await a.evaluate(() => window.scrollTo(0, 0));
+  await click(a, "送个抱抱");
+  await click(a, "抱抱");
   await a.locator(".hero .embrace").waitFor();
   await sync(b);
   await click(b, "收到一个抱抱");
@@ -181,7 +190,8 @@ try {
   await sync(b);
   await click(b, "收到一张和好卡");
   await click(b, "好啦，抱抱我");
-  await click(b, "设置心情");
+  await b.evaluate(() => window.scrollTo(0, 0));
+  await click(b, "报个心情");
   await capture(b, "心情");
   await b.locator(".choices button").first().click();
   await click(b, "更新心情");
