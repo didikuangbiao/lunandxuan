@@ -3,6 +3,7 @@ import { nextTick, onMounted, onUnmounted, ref } from "vue";
 import { useHome } from "./store";
 import { chatReserve, keyboardOpen } from "./viewport";
 import { ChatSync } from "./chatSync";
+import { RecorderSession } from "./recorderSession";
 const home = useHome();
 const s = home.state!;
 const peer = s.users.find((u: any) => u.id !== s.me);
@@ -150,12 +151,15 @@ function onFile(e:Event){ const f=(e.target as HTMLInputElement).files?.[0]; if(
 // press-and-hold recording: release sends, slide up cancels
 let rec:MediaRecorder|null=null, stream:MediaStream|null=null, chunks:Blob[]=[];
 let recCancelled=false, recStartY=0, recTimer=0, starting=false;
+const recSession=new RecorderSession();
 function releaseMic(){ stream?.getTracks().forEach(tr=>tr.stop()); stream=null; }
 async function recDown(e:PointerEvent){
   if(rec||starting) return; starting=true; recCancelled=false; cancelHint.value=false; recStartY=e.clientY;
+  const session=recSession.begin();
   try{
-    stream=await navigator.mediaDevices.getUserMedia({audio:true});
-    if(stopped||!voiceMode.value){ releaseMic(); return; }
+    const got=await navigator.mediaDevices.getUserMedia({audio:true});
+    stream=recSession.settle(session,got);
+    if(!stream||stopped||!voiceMode.value){ releaseMic(); return; }
     chunks=[]; rec=new MediaRecorder(stream);
     const mime=rec.mimeType||"audio/mp4";
     rec.ondataavailable=(ev)=>chunks.push(ev.data);
@@ -170,8 +174,8 @@ async function recDown(e:PointerEvent){
   finally{ starting=false; }
 }
 function recMove(e:PointerEvent){ cancelHint.value=recStartY-e.clientY>70; recCancelled=cancelHint.value; }
-function recUp(){ if(rec) rec.stop(); }
-function recCancel(){ recCancelled=true; if(rec) rec.stop(); }
+function recUp(){ recSession.invalidate(); if(rec) rec.stop(); }
+function recCancel(){ recSession.invalidate(); recCancelled=true; if(rec) rec.stop(); }
 function onHide(){ if(document.hidden){ recCancel(); stopVoice(); } else void load(); }
 // single playback, tap again to stop
 let audioCtx:AudioContext|null=null, audioSrc:AudioBufferSourceNode|null=null;
