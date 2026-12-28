@@ -13,7 +13,7 @@ export type Sky = {
 function phaseOf(h: number): Sky["phase"] {
   if (h >= 5 && h < 8) return "dawn";
   if (h >= 8 && h < 17) return "day";
-  if (h >= 17 && h < 19.5) return "dusk";
+  if (h >= 17 && h < 18.2) return "dusk";
   return "night";
 }
 function weatherOf(code: number): Sky["weather"] {
