@@ -1730,3 +1730,7 @@ main .timeline button > span {
 }
 main .day-title { font-size: var(--fs-title); background: none; transform: none; }
 main .empty { font-size: var(--fs-body); color: var(--ink-2); padding: 24px 0; }
+
+/* hide scrollbars */
+html, body, main, * { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+*::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }

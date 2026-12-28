@@ -9,6 +9,21 @@ import Garden from "./Garden.vue";
 import HeartJar from "./HeartJar.vue";
 import Kitten from "./Kitten.vue";
 import Keepsakes from "./Keepsakes.vue";
+import iconMiss from "./art/crayon/miss.png";
+import iconBedroom from "./art/crayon/bedroom.png";
+import iconVoice from "./art/crayon/voice.png";
+import iconFingertip from "./art/crayon/fingertip.png";
+import iconReview from "./art/crayon/review.png";
+import iconHug from "./art/crayon/hug.png";
+import iconCat from "./art/crayon/cat.png";
+import iconGarden from "./art/crayon/garden.png";
+import iconCapsule from "./art/crayon/capsule.png";
+import iconHome from "./art/crayon/home.png";
+import iconMood from "./art/crayon/mood.png";
+const choiceIcon: Record<string, string> = {
+  "指尖相遇": iconFingertip, "双人卧室": iconBedroom, "声音便利贴": iconVoice,
+  "我们的猫": iconCat, "爱情花园": iconGarden, "惊喜礼物": iconCapsule, "布置小屋": iconHome,
+};
 const props = defineProps<{ inside: boolean; memory: boolean }>();
 const emit = defineEmits<{ edit: [active: boolean]; meet: [] }>();
 const home = useHome(),
@@ -141,13 +156,17 @@ defineExpose({ open });
       <div v-if="page === '小屋生活' || page === '异地陪伴'" class="choices">
         <template v-if="page === '异地陪伴'">
           <button v-if="live?.pulse" @click="open('心跳')">
-            ♥ 接住 {{ live.pulse }} 次心跳
+            <img :src="iconHug" alt="" /><span>接住 {{ live.pulse }} 次心跳</span>
           </button>
           <button v-if="live?.invited" @click="open('星空邀请')">
-            去看星星 ✧
+            <img :src="iconBedroom" alt="" /><span>去看星星</span>
           </button>
-          <button v-if="morning" @click="open('双人卧室')">早安回顾</button>
-          <button @click="open('偷偷想你')">♡ 偷偷想你</button>
+          <button v-if="morning" @click="open('双人卧室')">
+            <img :src="iconMood" alt="" /><span>早安回顾</span>
+          </button>
+          <button @click="open('偷偷想你')">
+            <img :src="iconMiss" alt="" /><span>偷偷想你</span>
+          </button>
         </template>
         <button
           v-if="page === '异地陪伴'"
@@ -156,7 +175,7 @@ defineExpose({ open });
             ritual('heart').then((ok) => ok && home.toast('心跳已送出 ♥'))
           "
         >
-          ♥ 发送心跳
+          <img class="big" :src="iconHug" alt="" /><span>发送心跳</span>
         </button>
         <button
           v-for="p in page === '小屋生活'
@@ -165,7 +184,7 @@ defineExpose({ open });
           :key="p"
           @click="open(p)"
         >
-          {{ p }}
+          <img :src="choiceIcon[p]" alt="" /><span>{{ p }}</span>
         </button>
       </div>
       <Bedroom v-if="page === '双人卧室'" />
@@ -369,4 +388,15 @@ defineExpose({ open });
     opacity: 0.2;
   }
 }
+</style>
+
+<style scoped>
+.sheet .between h2 { font-size: 20px !important; font-weight: 800; }
+.sheet .between button { background: #f3e3cb !important; border: 0 !important; box-shadow: none !important; border-radius: 999px !important; padding: 7px 16px !important; font-size: 13px !important; font-weight: 600 !important; color: #6b4f3a !important; }
+.choices { display: grid !important; grid-template-columns: repeat(3, 1fr) !important; gap: 20px 8px !important; padding: 24px 4px 8px !important; background: none !important; border: 0 !important; }
+.choices button { display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: flex-end !important; gap: 6px !important; background: none !important; background-image: none !important; border: 0 !important; box-shadow: none !important; padding: 4px 0 !important; color: #6b4f3a !important; font-size: 13px !important; font-weight: 600 !important; min-height: 0 !important; transition: transform 0.15s; }
+.choices button:active { transform: scale(0.94); }
+.choices button img { width: 52px; height: 52px; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(140,90,40,0.22)); }
+.choices button img.big { width: 62px; height: 62px; }
+.choices button.picked { color: #b94f40 !important; }
 </style>
