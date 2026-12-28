@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref } from "vue";
 import { useHome } from "./store";
+import { chatReserve, keyboardOpen } from "./viewport";
 const home = useHome();
 const s = home.state!;
 const peer = s.users.find((u: any) => u.id !== s.me);
@@ -16,14 +17,69 @@ const box = ref<HTMLElement>();
 const stickers = ["bear-happy","bear-hug","bear-kiss","bear-dance","bunny-happy","bunny-hug","bunny-kiss","bunny-dance","bear-heart","bunny-heart","bear-thumb","bunny-thumb"];
 const stickerUrl = (n: string) => new URL(`./art/characters/${n}.png`, import.meta.url).href;
 let timer = 0;
+function nearBottom() {
+  const el = box.value;
+  return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+}
 async function load() {
   const after = msgs.value.length ? msgs.value[msgs.value.length - 1].id : 0;
+  const follow = nearBottom();
   const r = await fetch(`/api/chat?after=${after}`, { credentials: "include" });
   if (!r.ok) return;
   const list = await r.json();
-  if (list.length) { msgs.value.push(...list); localStorage.setItem("chat-read", String(msgs.value[msgs.value.length-1].id)); scroll(); }
+  if (list.length) {
+    msgs.value.push(...list);
+    localStorage.setItem("chat-read", String(msgs.value[msgs.value.length-1].id));
+    if (follow) scroll(); // reading history: do not yank to the bottom
+  }
 }
 function scroll() { nextTick(() => box.value && (box.value.scrollTop = box.value.scrollHeight)); }
+
+// --- Visible-area management (iOS keyboard) ---
+// The chat container is sized to the visual viewport, so the input bar
+// sits directly above the keyboard with no leftover navigation reserve.
+// Keyboard state is derived from visual-viewport shrink against the
+// largest height seen, not from focus (external keyboards and the
+// sticker panel keep focus without opening a software keyboard).
+const root = ref<HTMLElement>();
+const reserve = ref(0); // measured nav occupation, 0 while keyboard open
+let maxVvHeight = 0;
+let raf = 0;
+let savedScrollY = 0;
+function navTop() {
+  const nav = document.querySelector("body > nav");
+  return nav ? nav.getBoundingClientRect().top : null;
+}
+function applyViewport() {
+  raf = 0;
+  const el = root.value;
+  if (!el) return;
+  const vv = window.visualViewport;
+  if (!vv) { // fallback: CSS 100dvh + measured reserve
+    reserve.value = chatReserve(0, 0, window.innerHeight, navTop());
+    el.style.removeProperty("height");
+    el.style.removeProperty("top");
+    document.body.classList.remove("chat-kb");
+    return;
+  }
+  maxVvHeight = Math.max(maxVvHeight, vv.height);
+  const open = keyboardOpen(maxVvHeight, vv.height);
+  el.style.height = vv.height + "px";
+  el.style.top = vv.offsetTop + "px";
+  document.body.classList.toggle("chat-kb", open);
+  reserve.value = chatReserve(maxVvHeight, vv.height, window.innerHeight, navTop());
+  if (open && nearBottom()) scroll();
+}
+function scheduleViewport() {
+  if (!raf) raf = requestAnimationFrame(applyViewport);
+}
+function onVisible() {
+  if (document.visibilityState === "visible") scheduleViewport();
+}
+function onOrient() {
+  maxVvHeight = 0; // re-baseline after rotation
+  scheduleViewport();
+}
 async function send(kind = "text", body = text.value, file?: File) {
   const fd = new FormData(); fd.append("kind", kind); fd.append("body", body);
   if (file) fd.append("file", file);
@@ -49,17 +105,32 @@ async function playVoice(id: number) {
 }
 const fmt = (t: number) => new Date(t * 1000).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].created > 300;
-onMounted(() => { load(); timer = window.setInterval(load, 3000);
-  const onFocus = () => document.body.classList.add('kb-open');
-  const onBlur = () => document.body.classList.remove('kb-open');
-  document.addEventListener('focusin', onFocus); document.addEventListener('focusout', onBlur);
+onMounted(() => {
+  load();
+  timer = window.setInterval(load, 3000);
+  savedScrollY = window.scrollY;
+  nextTick(applyViewport);
+  window.visualViewport?.addEventListener("resize", scheduleViewport);
+  window.visualViewport?.addEventListener("scroll", scheduleViewport);
+  window.addEventListener("resize", scheduleViewport);
+  window.addEventListener("orientationchange", onOrient);
+  document.addEventListener("visibilitychange", onVisible);
 });
-onUnmounted(() => { document.body.classList.remove('kb-open'); });
-onUnmounted(() => clearInterval(timer));
+onUnmounted(() => {
+  clearInterval(timer);
+  if (raf) cancelAnimationFrame(raf);
+  window.visualViewport?.removeEventListener("resize", scheduleViewport);
+  window.visualViewport?.removeEventListener("scroll", scheduleViewport);
+  window.removeEventListener("resize", scheduleViewport);
+  window.removeEventListener("orientationchange", onOrient);
+  document.removeEventListener("visibilitychange", onVisible);
+  document.body.classList.remove("chat-kb");
+  window.scrollTo(0, savedScrollY);
+});
 defineEmits(["exit"]);
 </script>
 <template>
-  <div class="chat">
+  <div ref="root" class="chat" :style="{ '--chat-reserve': reserve + 'px' }">
     <header><button @click="$emit('exit')">‹</button><div><b>{{ peer?.name }}</b><small>{{ home.state?.users ? "我们的聊天" : "" }}</small></div><span></span></header>
     <div ref="box" class="msgs">
       <template v-for="(m, i) in msgs" :key="m.id">
@@ -95,9 +166,9 @@ defineEmits(["exit"]);
 </template>
 <style scoped>
 .chat{position:fixed;inset:0;z-index:40;height:100dvh;padding-bottom:0;box-sizing:border-box;background:#fcf0dd;display:flex;flex-direction:column;color:#6b4f3a}
-header{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 20px 12px;background:rgba(255,250,242,.72);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);border-bottom:1px solid rgba(140,90,40,.08)}
+header{flex:none;display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 20px 12px;background:rgba(255,250,242,.72);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);border-bottom:1px solid rgba(140,90,40,.08)}
 header button{font-size:28px;background:none;border:0;color:#8a6a4f}header div{flex:1;text-align:center;display:grid}header b{color:#6b4f3a;font-weight:800;font-size:17px}header small{color:#a98a6d;font-size:11px}
-.msgs{flex:1;overflow-y:auto;padding:16px 20px;scrollbar-width:none}.msgs::-webkit-scrollbar{display:none}
+.msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 20px;scrollbar-width:none}.msgs::-webkit-scrollbar{display:none}
 .time{text-align:center;color:#b39a7d;font-size:11px;margin:16px 0}
 .row{display:flex;gap:10px;margin:12px 0;align-items:flex-start}.row.mine{flex-direction:row-reverse}
 .avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#fffaf2;box-shadow:0 4px 12px rgba(140,90,40,.14)}
@@ -105,12 +176,12 @@ header button{font-size:28px;background:none;border:0;color:#8a6a4f}header div{f
 .mine .bubble{background:linear-gradient(135deg,#f6c9b8,#eeb39e);color:#7a3b2e;border-bottom-right-radius:6px}
 .row:not(.mine) .bubble{border-bottom-left-radius:6px}
 .bubble.sticker,.bubble.media{background:none!important;padding:0;box-shadow:none}.bubble img{max-width:150px;border-radius:16px;display:block}
-.panel{background:rgba(255,250,242,.85);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1px solid rgba(140,90,40,.08);padding:16px 20px}
+.panel{flex:none;background:rgba(255,250,242,.85);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1px solid rgba(140,90,40,.08);padding:16px 20px}
 .stickers{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stickers button{background:none;border:0}.stickers img{width:64px;height:64px;object-fit:contain}
 .plus{display:flex;gap:16px}.plus label,.plus button{background:#fffaf2;border:0;border-radius:20px;padding:16px 20px;font-size:14px;color:#6b4f3a;font-weight:600;box-shadow:0 6px 18px rgba(140,90,40,.10)}
-footer{display:flex;gap:10px;align-items:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(255,250,242,.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);border-top:1px solid rgba(140,90,40,.08)}
+footer{flex:none;display:flex;gap:10px;align-items:center;padding:10px 16px calc(10px + var(--chat-reserve, 0px));background:rgba(255,250,242,.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);border-top:1px solid rgba(140,90,40,.08)}
 footer button{background:none;border:0;font-size:23px;color:#8a6a4f}
-footer input{flex:1;border:0;border-radius:999px;padding:12px 16px;font-size:15px;background:#fffaf2;color:#6b4f3a;box-shadow:inset 0 0 0 1px rgba(140,90,40,.10);outline:none}
+footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;font-size:16px;background:#fffaf2;color:#6b4f3a;box-shadow:inset 0 0 0 1px rgba(140,90,40,.10);outline:none}
 .hold{flex:1;background:#fffaf2!important;border-radius:999px;padding:12px;font-size:15px!important;font-weight:700;color:#6b4f3a!important;box-shadow:inset 0 0 0 1px rgba(140,90,40,.10)}
 .send{background:#b94f40!important;color:#fff;border-radius:999px;padding:10px 20px;font-size:15px!important;font-weight:800;box-shadow:0 6px 16px rgba(185,79,64,.35)}
 .chat-icon{width:30px;height:30px;object-fit:contain}
