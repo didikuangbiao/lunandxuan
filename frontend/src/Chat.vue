@@ -50,9 +50,9 @@ async function playVoice(id: number) {
 const fmt = (t: number) => new Date(t * 1000).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].created > 300;
 onMounted(() => { load(); timer = window.setInterval(load, 3000);
-  const vv = window.visualViewport;
-  const fit = () => { const el = document.querySelector('.chat') as HTMLElement; if (el && vv) { el.style.height = vv.height + 'px'; el.style.top = vv.offsetTop + 'px'; el.style.paddingBottom = (vv.height < window.innerHeight * 0.8 ? '0px' : '84px'); document.body.classList.toggle('kb-open', document.activeElement?.tagName === 'INPUT'); } scroll(); };
-  vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', fit); fit(); 
+  const onFocus = () => document.body.classList.add('kb-open');
+  const onBlur = () => document.body.classList.remove('kb-open');
+  document.addEventListener('focusin', onFocus); document.addEventListener('focusout', onBlur);
 });
 onUnmounted(() => { document.body.classList.remove('kb-open'); });
 onUnmounted(() => clearInterval(timer));
@@ -94,7 +94,7 @@ defineEmits(["exit"]);
   </div>
 </template>
 <style scoped>
-.chat{position:fixed;inset:0;bottom:0;z-index:40;padding-bottom:84px;background:#fcf0dd;display:flex;flex-direction:column;color:#6b4f3a}
+.chat{position:fixed;inset:0;z-index:40;height:100dvh;padding-bottom:84px;box-sizing:border-box;background:#fcf0dd;display:flex;flex-direction:column;color:#6b4f3a}
 header{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 20px 12px;background:rgba(255,250,242,.72);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);border-bottom:1px solid rgba(140,90,40,.08)}
 header button{font-size:28px;background:none;border:0;color:#8a6a4f}header div{flex:1;text-align:center;display:grid}header b{color:#6b4f3a;font-weight:800;font-size:17px}header small{color:#a98a6d;font-size:11px}
 .msgs{flex:1;overflow-y:auto;padding:16px 20px;scrollbar-width:none}.msgs::-webkit-scrollbar{display:none}
