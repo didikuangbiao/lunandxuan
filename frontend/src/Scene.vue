@@ -95,7 +95,9 @@ function scheduleIdle() {
         const uid = Math.random() < 0.5 ? 1 : 2;
         idleAct.value = {
           uid,
-          pose: idlePoses[Math.floor(Math.random() * idlePoses.length)],
+          pose: (() => { const h = new Date().getHours(); const w = sky.value.weather;
+          const pool = w === "rain" ? ["rain","umbrella","tea","read"] : w === "snow" ? ["snowball","santa","tea","sleep2"] : h >= 22 || h < 6 ? ["sleep","sleep2","lantern","read"] : h < 10 ? ["stretch","stretch2","wave","yoga"] : idlePoses;
+          return pool[Math.floor(Math.random() * pool.length)] as Pose; })(),
         };
         window.setTimeout(() => (idleAct.value = null), 3800);
       }

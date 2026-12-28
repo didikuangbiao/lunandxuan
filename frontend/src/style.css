@@ -1754,3 +1754,5 @@ main.memories { padding-bottom: 140px !important; }
 .scene .precip i { animation-duration: 16s !important; }
 .scene.wx-rain .precip i { animation-duration: 1.6s !important; }
 
+.scene.place-sea { background-image: url("./art/scene-sea.jpg") !important; background-size: cover !important; }
+.scene.place-snow { background-image: url("./art/scene-snow.jpg") !important; background-size: cover !important; }
