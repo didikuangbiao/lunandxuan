@@ -63,7 +63,7 @@ defineEmits(["exit"]);
           <img class="avatar" :src="stickerUrl(m.uid === 1 ? 'bear-idle' : 'bunny-idle')" alt="" />
           <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image' }">
             <img v-if="m.kind === 'sticker'" :src="stickerUrl(m.body)" alt="贴纸" />
-            <img v-else-if="m.kind === 'image'" :src="`/api/chat/${m.id}/media`" alt="图片" @click="preview = m.id" />
+            <img v-else-if="m.kind === 'image'" :src="`/api/chat/${m.id}/media`" alt="图片" loading="lazy" @click="preview = m.id" />
             <button v-else-if="m.kind === 'voice'" class="voice-btn" @click="playVoice(m.id)">▶ 语音</button>
             <span v-else>{{ m.body }}</span>
           </div>

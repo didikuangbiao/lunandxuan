@@ -1763,3 +1763,10 @@ nav .red-dot{position:absolute;top:-6px;right:-12px;background:#fa5151;color:#ff
 main { color: #4a3423 !important; }
 main small, main .note, main .aux { color: #7a5c42 !important; }
 main button { color: #5a4030; }
+
+/* animation polish */
+* { -webkit-tap-highlight-color: transparent; }
+button { transition: transform .15s ease, opacity .15s ease; }
+button:active { transform: scale(.96); }
+.scene .actor img { will-change: opacity; }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
