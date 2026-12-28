@@ -2,14 +2,17 @@
 import { nextTick, onMounted, onUnmounted, ref } from "vue";
 import { useHome } from "./store";
 import { chatReserve, keyboardOpen } from "./viewport";
+import { ChatSync } from "./chatSync";
 const home = useHome();
 const s = home.state!;
 const peer = s.users.find((u: any) => u.id !== s.me);
 const meName = s.users.find((u: any) => u.id === s.me)?.name || "我";
 type Msg = { id: number; uid: number; kind: string; body: string; created: number };
+const syncState = new ChatSync();
 const msgs = ref<Msg[]>([]);
 const preview = ref(0);
 const hasMore = ref(false);
+function publish(){ msgs.value=[...syncState.msgs]; hasMore.value=syncState.historyHasMore; }
 const newBelow = ref(0);
 const failed = ref<{kind:string;body:string;file?:File;id:string}[]>([]);
 const recording = ref(false);
@@ -29,15 +32,9 @@ function nearBottom() {
   const el = box.value;
   return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120;
 }
-function merge(list: Msg[]) {
-  const seen = new Set(msgs.value.map((m) => m.id));
-  const fresh = list.filter((m) => !seen.has(m.id));
-  if (fresh.length) msgs.value = [...msgs.value, ...fresh].sort((a,b)=>a.id-b.id);
-  return fresh;
-}
 async function markRead() {
-  if (document.hidden || !msgs.value.length) return;
-  const last = msgs.value[msgs.value.length-1].id;
+  const last = syncState.visibleReadId(nearBottom(), document.hidden);
+  if (!last) return;
   await fetch("/api/chat/read", { method:"PUT", credentials:"include",
     headers:{"X-Home":"1","Content-Type":"application/json"},
     body: JSON.stringify({ last_read: last }) }).catch(()=>null);
@@ -46,30 +43,31 @@ async function load(initial=false) {
   if (loading || stopped) return;
   loading = true;
   try {
-    const after = initial || !msgs.value.length ? 0 : msgs.value[msgs.value.length-1].id;
     const follow = initial || nearBottom();
-    const r = await fetch(`/api/chat?after=${after}&limit=50`, { credentials:"include" });
+    const url = initial ? `/api/chat?limit=50` : `/api/chat?after=${syncState.syncCursor}&limit=50`;
+    const r = await fetch(url, { credentials:"include" });
     if (!r.ok) return;
     const data = await r.json();
-    hasMore.value = !!data.has_more;
-    const fresh = merge(data.messages || []);
+    const fresh = initial ? syncState.applyInitial(data.messages||[], !!data.has_more)
+                          : syncState.applyIncremental(data.messages||[]);
+    publish();
     const peerFresh = fresh.filter(m=>m.uid!==s.me).length;
-    if (follow) { scroll(); newBelow.value=0; if(!document.hidden) void markRead(); }
+    if (follow) { scroll(); newBelow.value=0; void markRead(); }
     else if (peerFresh) newBelow.value += peerFresh;
   } catch { /* poll retries */ } finally { loading=false; }
 }
 async function loadOlder() {
-  if (loading || !hasMore.value || !msgs.value.length) return;
+  if (loading || !syncState.historyHasMore || !msgs.value.length) return;
   loading = true;
   const el = box.value; const oldH = el?.scrollHeight||0, oldTop = el?.scrollTop||0;
   try {
-    const r = await fetch(`/api/chat?before=${msgs.value[0].id}&limit=50`, {credentials:"include"});
+    const r = await fetch(`/api/chat?before=${syncState.historyCursor}&limit=50`, {credentials:"include"});
     if (!r.ok) return;
-    const data = await r.json(); hasMore.value = !!data.has_more;
-    const seen = new Set(msgs.value.map(m=>m.id));
-    msgs.value = [...(data.messages||[]).filter((m:Msg)=>!seen.has(m.id)), ...msgs.value];
+    const data = await r.json();
+    syncState.applyHistory(data.messages||[], !!data.has_more);
+    publish();
     await nextTick();
-    if (el) el.scrollTop = oldTop + (el.scrollHeight - oldH); // keep anchor
+    if (el) el.scrollTop = oldTop + (el.scrollHeight - oldH);
   } catch {} finally { loading=false; }
 }
 function onScroll() {
@@ -132,7 +130,7 @@ async function deliver(snap:Snap):Promise<boolean>{
   try{
     const r=await fetch("/api/chat",{method:"POST",credentials:"include",headers:{"X-Home":"1"},body:fd});
     if(!r.ok) throw Error();
-    const msg=await r.json(); merge([msg]); scroll(); return true;
+    const msg=await r.json(); syncState.applySent(msg); publish(); scroll(); return true;
   }catch{ return false; }
 }
 async function send(kind="text", body=text.value, file?:File){
