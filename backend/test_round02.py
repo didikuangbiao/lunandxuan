@@ -43,3 +43,22 @@ class Round02(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class RequestIdRetry(unittest.TestCase):
+    setUp = test_home.Home.setUp
+    def test_lost_response_retry_same_id_no_duplicate(self):
+        # Server saved, client never saw response, retries identical submit.
+        for path, body in [
+            ("/api/letters", {"body": "hi", "due": self.clock + 86400, "request_id": "letter-retry-1"}),
+            ("/api/questions", {"body": "q?", "request_id": "question-retry1"}),
+            ("/api/wish-list", {"body": "wish", "request_id": "wish-retry-001"}),
+            ("/api/hug", {"request_id": "hug-retry-0001"}),
+            ("/api/interact", {"kind": "pat", "request_id": "pat-retry-0001"}),
+        ]:
+            r1 = self.a.post(path, json=body); r2 = self.a.post(path, json=body)
+            self.assertEqual((r1.status_code, r2.status_code), (200, 200), path)
+        from contextlib import closing
+        with closing(test_home.main.connect()) as db:
+            for table in ("letters", "questions", "wish_list"):
+                self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 1, table)
+            self.assertEqual(db.execute("SELECT count(*) FROM interactions").fetchone()[0], 2)

@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
+import { mergeList, noteDeletions } from "./storeMerge";
 export type Note = { uid: number; body: string };
 export type Diary = Note & { photo: string | null; day: string };
 export type Mood = Note & { weather: number; day: string };
@@ -72,6 +73,9 @@ export const useHome = defineStore("home", () => {
     notice = ref("");
   let revision = 0,
     timer = 0;
+  const cursors: Record<string, string | null> = {};
+  const tombstones = new Set<string>();
+  const pendingIds = new Map<string, string>();
   function toast(message: string) {
     notice.value = message;
     clearTimeout(timer);
@@ -83,6 +87,25 @@ export const useHome = defineStore("home", () => {
       const data = await api("state");
       if (id === revision) {
         const before = state.value;
+        if (before && before.me === data.me) {
+          // Retain loaded history; snapshot wins for contained records.
+          const pad = (n: number) => String(n).padStart(12, "0");
+          const keep = <T,>(fresh: T[], loaded: T[], key: (x: T) => string) => {
+            const floor = fresh.length ? fresh.map(key).sort()[0] : null;
+            noteDeletions(loaded, fresh, key, floor, tombstones);
+            return mergeList(fresh, loaded, key, tombstones);
+          };
+          data.diaries = keep(data.diaries, before.diaries, (d: any) => d.day + "|" + d.uid);
+          data.moods = keep(data.moods, before.moods, (d: any) => d.day + "|" + d.uid);
+          data.questions = keep(data.questions, before.questions, (q: any) => pad(q.id));
+          data.letters = keep(data.letters, before.letters, (l: any) => pad(l.due) + "|" + pad(l.id));
+          if (data.life && before.life)
+            data.life.keepsakes = keep(data.life.keepsakes, before.life.keepsakes, (k: any) => pad(k.id));
+        } else {
+          // Account switch / logout: isolate caches and cursors.
+          for (const k of Object.keys(cursors)) delete cursors[k];
+          tombstones.clear(); pendingIds.clear();
+        }
         state.value = data;
         error.value = "";
         if (
@@ -126,8 +149,29 @@ export const useHome = defineStore("home", () => {
   async function send(path: string, body?: unknown, method = "POST") {
     if (busy.value) { toast("稍等一下"); return false; }
     busy.value = true;
+    // request_id: same submission retry (incl. lost response) reuses
+    // the id; different content gets a new one; success clears it.
+    let fingerprint = "";
+    if (method === "POST") {
+      if (body instanceof FormData) {
+        fingerprint = path + "|" + [...body.entries()].map(([k, v]) => k + "=" + (v instanceof File ? v.name + v.size : v)).join("&");
+        if (!body.has("request_id")) {
+          const rid = pendingIds.get(fingerprint) || crypto.randomUUID();
+          pendingIds.set(fingerprint, rid); body.append("request_id", rid);
+        }
+      } else {
+        const obj: any = body && typeof body === "object" ? { ...(body as any) } : {};
+        fingerprint = path + "|" + JSON.stringify(obj);
+        if (!obj.request_id) {
+          obj.request_id = pendingIds.get(fingerprint) || crypto.randomUUID();
+          pendingIds.set(fingerprint, obj.request_id);
+        }
+        body = obj;
+      }
+    }
     try {
       await api(path, method, body);
+      if (fingerprint) pendingIds.delete(fingerprint);
       await sync();
       return true;
     } catch (e: any) {
@@ -137,7 +181,6 @@ export const useHome = defineStore("home", () => {
       busy.value = false;
     }
   }
-  const cursors: Record<string, string | null> = {};
   async function historyPage(kind: string, extra = "") {
     if (cursors[kind] === null) return [];
     const cursor = cursors[kind] ? "&cursor=" + encodeURIComponent(cursors[kind]!) : "";
