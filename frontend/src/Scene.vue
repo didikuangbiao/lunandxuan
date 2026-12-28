@@ -616,8 +616,8 @@ function onTap(id: number) {
 }
 .online-heart {
   position: absolute;
-  top: -4%;
-  right: 6%;
+  top: -9%;
+  right: 38%;
   color: #e47863;
   font-size: 17px;
   font-style: normal;
