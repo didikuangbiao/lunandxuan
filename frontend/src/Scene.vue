@@ -21,6 +21,8 @@ const places = [
   { id: "snow", name: "雪山" },
   { id: "forest", name: "森林" },
   { id: "city", name: "城市夜景" },
+  { id: "autumn", name: "枫叶林" },
+  { id: "night", name: "星空湖畔" },
 ];
 const place = ref(localStorage.getItem("world-place") || "meadow");
 const placeOpen = ref(false);
@@ -596,6 +598,8 @@ function onTap(id: number) {
     transform: translateY(1.5%);
   }
 }
+.scene.place-autumn { background-image: url("./art/scene-autumn.jpg") !important; background-size: cover !important; }
+.scene.place-night { background-image: url("./art/scene-night.jpg") !important; background-size: cover !important; }
 </style>
 
 <style scoped>
