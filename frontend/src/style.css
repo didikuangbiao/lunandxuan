@@ -1782,3 +1782,67 @@ button:active { transform: scale(.96); }
 .scene::after { border-radius: 24px; }
 
 body:has(.chat) main { visibility: hidden !important; }
+
+/* ===== unified design layer: today / chat / memories ===== */
+:root {
+  --ink: #4a3423; --ink-2: #7a5c42; --paper: #fcf0dd;
+  --card: rgba(255, 250, 242, .88); --accent: #b94f40;
+  --shadow: 0 10px 30px rgba(122, 82, 40, .12);
+  --r-card: 24px; --r-bubble: 20px; --gap: 24px; --pad: 20px;
+}
+html, body { background: var(--paper); color: var(--ink); }
+main { padding-left: var(--pad) !important; padding-right: var(--pad) !important; font-size: 15px; line-height: 1.55; }
+main h1, main h2 { font-size: 20px !important; font-weight: 800; letter-spacing: .01em; }
+main p, main button, main input, main textarea { font-size: 15px; }
+main small, main .note, main .aux, main time { font-size: 12px !important; color: var(--ink-2) !important; }
+main section, main .card, main .panel, main .memory-entries { margin-top: var(--gap); margin-bottom: var(--gap); }
+main .card, main .panel, main .scene { border-radius: var(--r-card) !important; box-shadow: var(--shadow); }
+main button.primary, main .primary-action, .chat .send {
+  border-radius: 999px !important; background: var(--accent) !important; color: #fff !important;
+  padding: 10px 22px; font-weight: 700; box-shadow: 0 6px 16px rgba(185, 79, 64, .3);
+}
+main button { border-radius: 999px; }
+main img, nav img, .chat img { border: 0 !important; outline: 0 !important; box-shadow: none; }
+main .moods button, main .entries button, main .tabs button { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+
+/* liquid glass nav, centered */
+nav {
+  position: fixed !important; left: 50% !important; transform: translateX(-50%);
+  bottom: calc(14px + env(safe-area-inset-bottom)) !important; z-index: 80;
+  display: flex !important; gap: 4px; padding: 6px;
+  width: min(320px, calc(100% - 96px));
+  background: rgba(255, 250, 242, .55) !important;
+  backdrop-filter: blur(28px) saturate(1.7); -webkit-backdrop-filter: blur(28px) saturate(1.7);
+  border: 1px solid rgba(255, 255, 255, .65); border-radius: 999px !important;
+  box-shadow: 0 12px 32px rgba(122, 82, 40, .18);
+}
+nav button {
+  flex: 1; display: inline-flex !important; align-items: center; justify-content: center; gap: 5px;
+  border: 0 !important; background: transparent !important; border-radius: 999px !important;
+  padding: 8px 4px; font-size: 15px; color: var(--ink-2);
+  transition: background .25s ease, color .25s ease, transform .15s ease;
+}
+nav button.active { background: rgba(255, 255, 255, .85) !important; color: var(--accent) !important; font-weight: 800; box-shadow: 0 4px 14px rgba(122, 82, 40, .14); }
+nav .nav-icon { width: 24px; height: 24px; object-fit: contain; }
+
+/* chat shares paper, padding, type scale */
+.chat { background: var(--paper) !important; color: var(--ink); font-size: 15px; }
+.chat .msgs { padding: 16px var(--pad) !important; }
+.chat header { padding-left: var(--pad) !important; padding-right: var(--pad) !important; }
+.chat header b { font-size: 20px !important; font-weight: 800; }
+.chat header small { font-size: 12px !important; color: var(--ink-2) !important; }
+.chat .bubble { border-radius: var(--r-bubble) !important; font-size: 15px; line-height: 1.55; box-shadow: 0 4px 14px rgba(122, 82, 40, .10); }
+.chat .bubble.sticker, .chat .bubble.media { box-shadow: none !important; }
+.chat footer, .chat .bar, .chat .input-bar {
+  background: rgba(255, 250, 242, .62) !important;
+  backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  border-top: 1px solid rgba(140, 90, 40, .08);
+  padding-left: var(--pad) !important; padding-right: var(--pad) !important;
+}
+.chat input[type="text"], .chat input:not([type]) { border-radius: 999px !important; font-size: 15px; }
+.chat .chat-icon { width: 30px; height: 30px; object-fit: contain; }
+
+/* smooth page switching */
+main, .chat { animation: page-in .28s ease both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { main, .chat { animation: none; } }
