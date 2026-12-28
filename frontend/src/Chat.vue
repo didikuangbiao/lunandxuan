@@ -51,7 +51,7 @@ const fmt = (t: number) => new Date(t * 1000).toLocaleString("zh-CN", { month: "
 const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].created > 300;
 onMounted(() => { load(); timer = window.setInterval(load, 3000);
   const vv = window.visualViewport;
-  const fit = () => { const el = document.querySelector('.chat') as HTMLElement; if (el && vv) { el.style.height = vv.height + 'px'; el.style.top = vv.offsetTop + 'px'; } scroll(); };
+  const fit = () => { const el = document.querySelector('.chat') as HTMLElement; if (el && vv) { el.style.height = vv.height + 'px'; el.style.top = vv.offsetTop + 'px'; el.style.paddingBottom = (vv.height < window.innerHeight * 0.8 ? '0px' : '84px'); document.body.classList.toggle('kb-open', vv.height < window.innerHeight * 0.8); } scroll(); };
   vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', fit); fit(); document.body.style.overflow='hidden';
 });
 onUnmounted(() => clearInterval(timer));
