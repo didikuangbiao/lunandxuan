@@ -105,6 +105,25 @@ const future = computed(() =>
   s.value.letters.filter((l) => l.due > s.value.now),
 );
 const card = computed(() => s.value.events.find((x) => x.status === "pending"));
+const FORTUNES = [
+  "今天适合给对方一个长长的抱抱",
+  "宜：一起喝奶茶，忌：冷战超过十分钟",
+  "今天的幸运是对方的一句晚安",
+  "宜：分享一首歌，忌：已读不回",
+  "今天适合拍一张合照存进回忆",
+  "宜：夸夸对方，忌：翻旧账",
+  "今天的甜度由你们决定",
+  "宜：早点睡，梦里见面",
+  "今天适合埋一个时光胶囊",
+  "宜：猜拳定奶茶，输的人请客",
+  "今天的风很温柔，像对方的声音",
+  "宜：录一段声音日记",
+];
+const fortune = computed(() => {
+  const d = new Date();
+  const seed = d.getFullYear() * 372 + (d.getMonth() + 1) * 31 + d.getDate();
+  return FORTUNES[seed % FORTUNES.length];
+});
 const meetIn = computed(() =>
   s.value.couple.meet ? days(s.value.couple.meet, s.value.today) : -1,
 );
@@ -634,6 +653,7 @@ onUnmounted(() => {
             @tap="tap"
             @enter="immersive = true"
           />
+          <p class="fortune">🔮 今日一签 · {{ fortune }}</p>
           <button class="meet" @click="show('设置')">
             <template v-if="meetIn > 0">
               <span>距离下次见面</span>
@@ -895,7 +915,7 @@ onUnmounted(() => {
           <p class="world-hint">点一点我们，陪你待一会儿</p>
         </div>
       </Transition>
-      <Teleport to="body"><nav v-if="!panel" @touchstart.passive="navTouchStart" @touchmove.passive="navTouchMove">
+      <Teleport to="body"><nav v-if="!panel && !inside && !immersive" @touchstart.passive="navTouchStart" @touchmove.passive="navTouchMove">
         <button :class="{ active: !page }" @click="go(0)">
           <img src="./art/home.png" alt="" />今天</button
         ><button :class="{ active: page }" @click="go(1)">

@@ -1430,3 +1430,19 @@ body > nav:active button.active { transform: scale(1.06); }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.fortune {
+  margin: 10px 4px 0;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #9a5a3c;
+  letter-spacing: 0.02em;
+}
+main { padding-bottom: 120px !important; }
+body > nav { width: min(240px, calc(100% - 120px)) !important; }
+body > nav button {
+  flex-direction: row !important;
+  padding: 7px 0 !important;
+  font-size: 14px !important;
+}
+body > nav button img { width: 20px !important; height: 20px !important; }

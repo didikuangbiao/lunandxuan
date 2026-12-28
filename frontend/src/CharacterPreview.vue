@@ -3,6 +3,17 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useHome } from "./store";
 import Character from "./Character.vue";
 import { characters, type Pose } from "./characters";
+import hatKnit from "./art/outfits/hat-knit.png";
+import hatStraw from "./art/outfits/hat-straw.png";
+import hatFlower from "./art/outfits/hat-flower.png";
+import hatParty from "./art/outfits/hat-party.png";
+const outfits = [
+  { id: "", name: "不戴", img: "" },
+  { id: "hat-knit", name: "毛线帽", img: hatKnit },
+  { id: "hat-straw", name: "草帽", img: hatStraw },
+  { id: "hat-flower", name: "花环", img: hatFlower },
+  { id: "hat-party", name: "派对帽", img: hatParty },
+];
 
 const poses: { id: Pose; label: string }[] = [
   { id: "idle", label: "待机" },
@@ -28,6 +39,13 @@ const mine = computed(
 const theirs = computed(
   () => home.state?.users.find((u) => u.id !== home.state?.me)?.animal,
 );
+const myOutfit = computed(
+  () => home.state?.users.find((u) => u.id === home.state?.me)?.outfit || "",
+);
+async function pickOutfit(id: string) {
+  await home.send("outfit", { outfit: id }, "PUT");
+  home.toast(id ? "戴好啦" : "摘掉啦");
+}
 async function pick(id: string) {
   if (id === mine.value) return;
   await home.send("character", { animal: id }, "PUT");
@@ -62,6 +80,19 @@ onUnmounted(() => clearInterval(timer));
             mine === c.id ? "我" : theirs === c.id ? "对方" : c.poses ? "点我换" : "待出图"
           }}</small>
         </figcaption>
+      </figure>
+    </div>
+    <h3 style="margin-top: 14px">选你的服装</h3>
+    <div class="outfits">
+      <figure
+        v-for="o in outfits"
+        :key="o.id"
+        :class="{ mine: myOutfit === o.id }"
+        @click="pickOutfit(o.id)"
+      >
+        <img v-if="o.img" :src="o.img" alt="" />
+        <span v-else class="no-hat">✕</span>
+        <figcaption>{{ o.name }}</figcaption>
       </figure>
     </div>
     <div class="poses">
@@ -134,4 +165,7 @@ figcaption small {
   background: #b85c38;
   color: #fff;
 }
+.outfits { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.outfits img { width: 100%; height: 52px; object-fit: contain; }
+.no-hat { display: block; height: 52px; line-height: 52px; opacity: 0.5; }
 </style>

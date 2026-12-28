@@ -240,7 +240,7 @@ def snapshot(db, u):
         "now": stamp,
         "today": today(),
         "couple": rows("SELECT * FROM couples")[0],
-        "users": rows("SELECT id,name,animal,city FROM users ORDER BY id"),
+        "users": rows("SELECT id,name,animal,city,outfit FROM users ORDER BY id"),
         "alerts": rows(
             "SELECT id,kind,at FROM alerts WHERE uid=? ORDER BY id DESC LIMIT 100", u
         ),
@@ -286,6 +286,21 @@ def character(data: CharacterChoice, user=AUTH):
         "没有这个角色",
     )
     user[0].execute("UPDATE users SET animal=? WHERE id=?", (data.animal, user[1]))
+
+
+class OutfitChoice(BaseModel):
+    outfit: str
+
+
+@app.put("/api/outfit")
+def outfit(data: OutfitChoice, user=AUTH):
+    check(
+        data.outfit in ("", "hat-knit", "hat-straw", "hat-flower", "hat-party"),
+        "没有这件服装",
+    )
+    user[0].execute(
+        "UPDATE users SET outfit=? WHERE id=?", (data.outfit or None, user[1])
+    )
 
 
 class CityChoice(BaseModel):

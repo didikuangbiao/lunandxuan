@@ -3,6 +3,16 @@ import { onMounted, onUnmounted, ref } from "vue";
 import Sketch from "./Sketch.vue";
 import Character from "./Character.vue";
 import { characterFor, type Pose } from "./characters";
+import hatKnit from "./art/outfits/hat-knit.png";
+import hatStraw from "./art/outfits/hat-straw.png";
+import hatFlower from "./art/outfits/hat-flower.png";
+import hatParty from "./art/outfits/hat-party.png";
+const OUTFITS: Record<string, string> = {
+  "hat-knit": hatKnit,
+  "hat-straw": hatStraw,
+  "hat-flower": hatFlower,
+  "hat-party": hatParty,
+};
 import { cityCoords, useSky } from "./sky";
 const { sky, setCity } = useSky();
 const places = [
@@ -94,6 +104,10 @@ function scheduleIdle() {
 }
 onMounted(scheduleIdle);
 onUnmounted(() => clearTimeout(idleTimer));
+const outfitFor = (id: number) => {
+  const o = home.state?.users.find((u) => u.id === id)?.outfit;
+  return o ? OUTFITS[o] : "";
+};
 const poseFor = (id: number): Pose => {
   if (props.react && props.react.uid === id) return props.react.pose as Pose;
   if (props.react && id === props.me && props.react.selfPose)
@@ -206,6 +220,12 @@ function onTap(id: number) {
           :character="characterFor(id, home.state?.users.find((u) => u.id === id)?.animal)"
           :pose="poseFor(id)"
           :flip="id === 2"
+        />
+        <img
+          v-if="outfitFor(id)"
+          class="outfit"
+          :src="outfitFor(id)"
+          alt=""
         />
       </span>
       <span class="tag"
@@ -784,5 +804,17 @@ function onTap(id: number) {
   50% { transform: translate3d(-14px, 34vh, 0); }
   75% { transform: translate3d(16px, 52vh, 0); opacity: 0.9; }
   100% { transform: translate3d(-8px, 72vh, 0); opacity: 0; }
+}
+</style>
+
+<style scoped>
+.outfit {
+  position: absolute;
+  width: 62%;
+  left: 19%;
+  top: -16%;
+  z-index: 3;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px #6b3a1e33);
 }
 </style>

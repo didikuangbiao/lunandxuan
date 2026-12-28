@@ -6,6 +6,7 @@ import { display } from "./date";
 import Stars from "./Stars.vue";
 import Bedroom from "./Bedroom.vue";
 import Garden from "./Garden.vue";
+import HeartJar from "./HeartJar.vue";
 import Kitten from "./Kitten.vue";
 import Keepsakes from "./Keepsakes.vue";
 const props = defineProps<{ inside: boolean; memory: boolean }>();
@@ -168,16 +169,14 @@ defineExpose({ open });
         </button>
       </div>
       <Bedroom v-if="page === '双人卧室'" />
-      <Garden v-if="page === '爱情花园'" />
+      <Garden v-if="page === '爱情花园'" @exit="page = ''" />
       <Keepsakes
         v-if="['声音日记', '声音便利贴', '惊喜礼物'].includes(page)"
         :mode="page"
         :spot="spot"
       />
       <template v-if="page === '偷偷想你'">
-        <div class="jar">
-          <span v-for="i in Math.min(24, count(s.me))" :key="i">♥</span>
-        </div>
+        <HeartJar :count="count(s.me)" />
         <button class="picked" @click="ritual('miss')">
           想你了 · {{ count(s.me) }}
         </button>

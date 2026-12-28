@@ -2,10 +2,10 @@
 defineProps<{ outfit: number; asleep: boolean; action?: string }>();
 </script>
 <template>
-  <img class="kitten-art" src="./art/kitten-watercolor.jpg" alt="小猫" />
+  <img class="kitten-art" src="./art/kitten.png" alt="小猫" />
 </template>
 <style scoped>
-.kitten-art { width: 150px; border-radius: 22px; mix-blend-mode: multiply; }
+.kitten-art { width: 118px; filter: drop-shadow(0 6px 8px rgba(90,50,20,0.35)); }
 svg {
   overflow: visible;
   filter: drop-shadow(0 4px 2px #75412e24);

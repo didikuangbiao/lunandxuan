@@ -86,7 +86,7 @@ function pos(p: Point) {
           }"
       /></span>
     </div>
-    <img src="./art/hug.png" alt="小熊和小兔相依看星星" />
+    <img src="./art/embrace.png" alt="小熊和小兔相依看星星" />
   </section>
 </template>
 <style scoped>
@@ -94,12 +94,9 @@ function pos(p: Point) {
   position: fixed;
   inset: 0;
   z-index: 7;
-  background: radial-gradient(
-    ellipse at 50% 105%,
-    #d8919a,
-    #504579 39%,
-    #172846 78%
-  );
+  background:
+    linear-gradient(#17284666, #17284633),
+    url("./art/stars-watercolor.jpg") center/cover;
   color: #fff1cf;
   text-align: center;
   padding-top: max(18px, env(safe-area-inset-top));

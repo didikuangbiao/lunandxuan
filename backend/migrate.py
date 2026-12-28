@@ -36,6 +36,8 @@ def initialize(db):
     ucols = [r[1] for r in db.execute("PRAGMA table_info(users)")]
     if ucols and "city" not in ucols:
         db.execute("ALTER TABLE users ADD COLUMN city TEXT")
+    if ucols and "outfit" not in ucols:
+        db.execute("ALTER TABLE users ADD COLUMN outfit TEXT")
     if legacy:
         db.execute("""INSERT INTO sessions(hash,uid,expires,label)
             SELECT hash,uid,expires,'原登录设备' FROM previous_sessions""")

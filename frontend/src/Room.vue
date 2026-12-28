@@ -508,7 +508,7 @@ onUnmounted(() => clearInterval(timer));
   place-items: center;
   z-index: 4;
   background: #45291f;
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  padding: 0;
 }
 .room::before {
   content: "";
@@ -519,27 +519,17 @@ onUnmounted(() => clearInterval(timer));
   filter: blur(18px) brightness(0.73);
 }
 .stage {
-  height: min(
-    calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
-    211vw
-  );
-  aspect-ratio: 864/1821;
+  width: 100vw;
+  height: 100dvh;
   position: relative;
   overflow: hidden;
   container-type: inline-size;
-}
-.stage.wide {
-  aspect-ratio: 940/1672;
-  height: min(
-    calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
-    177.87vw
-  );
 }
 /* Keep the painted faces intact, including the original closed eyelids. */
 .painting {
   position: absolute;
   inset: 0;
-  background: var(--art) center/cover no-repeat;
+  background: var(--art) center/100% 100% no-repeat;
   pointer-events: none;
   animation: arrive 0.65s ease;
 }
@@ -605,7 +595,7 @@ onUnmounted(() => clearInterval(timer));
   outline: 3px dashed white;
 }
 .exit {
-  top: 1%;
+  top: calc(env(safe-area-inset-top) + 10px);
   left: 2%;
   width: 21%;
   height: 7%;
@@ -621,7 +611,7 @@ onUnmounted(() => clearInterval(timer));
   font-weight: bold;
 }
 .climate {
-  top: 3%;
+  top: calc(env(safe-area-inset-top) + 12px);
   right: 3%;
 }
 .left {
