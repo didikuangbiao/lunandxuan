@@ -7,6 +7,7 @@ const peer = s.users.find((u: any) => u.id !== s.me);
 const meName = s.users.find((u: any) => u.id === s.me)?.name || "我";
 type Msg = { id: number; uid: number; kind: string; body: string; created: number };
 const msgs = ref<Msg[]>([]);
+const preview = ref(0);
 const text = ref("");
 const showEmoji = ref(false);
 const showPlus = ref(false);
@@ -55,12 +56,13 @@ defineEmits(["exit"]);
           <img class="avatar" :src="stickerUrl(m.uid === 1 ? 'bear-idle' : 'bunny-idle')" alt="" />
           <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image' }">
             <img v-if="m.kind === 'sticker'" :src="stickerUrl(m.body)" alt="贴纸" />
-            <img v-else-if="m.kind === 'image'" :src="`/api/chat/${m.id}/media`" alt="图片" />
+            <img v-else-if="m.kind === 'image'" :src="`/api/chat/${m.id}/media`" alt="图片" @click="preview = m.id" />
             <audio v-else-if="m.kind === 'voice'" controls :src="`/api/chat/${m.id}/media`"></audio>
             <span v-else>{{ m.body }}</span>
           </div>
         </div>
-      </template>
+      <Teleport to="body"><div v-if="preview" class="chat-preview" @click="preview = 0"><img :src="`/api/chat/${preview}/media`" alt="大图" /></div></Teleport>
+</template>
     </div>
     <div v-if="showEmoji" class="panel stickers">
       <button v-for="n in stickers" :key="n" @click="send('sticker', n)"><img :src="stickerUrl(n)" alt="" /></button>
@@ -104,4 +106,5 @@ footer input{flex:1;border:0;border-radius:999px;padding:12px 16px;font-size:15p
 .bubble.me{background:#e88a6d!important;color:#fff!important}
 .bubble.me *{color:#fff!important}
 .bubble.peer{background:#fffdf8!important;color:#4a3423!important;border:1px solid #e8d5b8}
+.chat-preview{position:fixed;inset:0;z-index:200;background:#000e;display:grid;place-items:center}.chat-preview img{max-width:100%;max-height:100%;object-fit:contain}
 </style>
