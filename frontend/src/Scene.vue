@@ -85,7 +85,7 @@ const moodPose = (id: number): Pose => {
 };
 const idleAct = ref<{ uid: number; pose: Pose } | null>(null);
 let idleTimer = 0;
-const idlePoses: Pose[] = ["stretch", "tea", "read", "dance", "wave", "happy"];
+const idlePoses: Pose[] = ["stretch","tea","read","dance","wave","happy","umbrella","heart","kiss2","thumb","flower","cool","stretch2","wave2","dance2","tea2","read2","watermelon","guitar","balloon","camera","watering","fishing","bike","icecream","painting","soccer","lantern","rope"] as Pose[];
 function scheduleIdle() {
   idleTimer = window.setTimeout(
     () => {
