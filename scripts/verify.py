@@ -33,10 +33,17 @@ if "--browser" in sys.argv:
                 time.sleep(0.1)
         else:
             raise TimeoutError()
-        run("node", "tests/flow.mjs", cwd=root / "frontend")
-        run("node", "tests/room.mjs", cwd=root / "frontend")
-        run("node", "tests/companions.mjs", cwd=root / "frontend")
-        run("node", "tests/accounts.mjs", cwd=root / "frontend")
+        # Every suite runs against the disposable preview data;
+        # run() raises on the first failure, so verify exits nonzero
+        # if any suite fails. chat-read (read-position regressions)
+        # and night (fullscreen alignment at fixed clocks) are part
+        # of the standard regression, not optional extras. accounts
+        # runs last: it binds credentials, after which demo entry
+        # no longer lands on the home nav.
+        for suite in [
+            "flow", "room", "companions", "chat-read", "night", "accounts",
+        ]:
+            run("node", f"tests/{suite}.mjs", cwd=root / "frontend")
     finally:
         server.terminate()
         server.wait()
