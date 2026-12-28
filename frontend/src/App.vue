@@ -980,7 +980,7 @@ onUnmounted(() => {
         <button :class="{ active: !page }" @click="go(0)">
           <img class="nav-icon" src="./art/crayon/home.png" alt="" />今天</button
         ><button @click="chatOpen = true; chatUnread = 0">
-          <span class="nav-chat">💬<i v-if="chatUnread" class="red-dot">{{ chatUnread }}</i></span>聊天</button
+          <span class="nav-chat"><img class="nav-icon" src="./art/crayon/chat-emoji.png" alt="" /><i v-if="chatUnread" class="red-dot">{{ chatUnread }}</i></span>聊天</button
         ><button :class="{ active: page }" @click="go(1)">
           <img class="nav-icon" src="./art/crayon/review.png" alt="" />回忆
         </button>

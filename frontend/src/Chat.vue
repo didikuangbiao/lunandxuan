@@ -66,7 +66,7 @@ defineEmits(["exit"]);
       <button v-for="n in stickers" :key="n" @click="send('sticker', n)"><img :src="stickerUrl(n)" alt="" /></button>
     </div>
     <div v-if="showPlus" class="panel plus">
-      <label>🖼 图片<input type="file" accept="image/*" hidden @change="onFile" /></label>
+      <label><img class="chat-icon" src="./art/crayon/review.png" alt="" /> 图片<input type="file" accept="image/*" hidden @change="onFile" /></label>
       <button @click="send('text', '❤️')">❤️ 爱心</button>
     </div>
     <footer>
