@@ -52,7 +52,7 @@ const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].cr
 onMounted(() => { load(); timer = window.setInterval(load, 3000);
   const vv = window.visualViewport;
   const fit = () => { const el = document.querySelector('.chat') as HTMLElement; if (el && vv) { el.style.height = vv.height + 'px'; el.style.top = vv.offsetTop + 'px'; } scroll(); };
-  vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', fit); fit();
+  vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', fit); fit(); document.body.style.overflow='hidden';
 });
 onUnmounted(() => clearInterval(timer));
 defineEmits(["exit"]);
