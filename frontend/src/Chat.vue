@@ -37,8 +37,15 @@ async function toggleRec() {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   rec = new MediaRecorder(stream); chunks.length = 0;
   rec.ondataavailable = (e) => chunks.push(e.data);
-  rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); send("voice", "", new File(chunks, "v.webm", { type: "audio/webm" })); };
+  rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); send("voice", "", new File(chunks, "v", { type: rec?.mimeType || "audio/mp4" })); };
   rec.start();
+}
+async function playVoice(id: number) {
+  const r = await fetch(`/api/chat/${id}/media`, { credentials: "include" });
+  const buf = await r.arrayBuffer();
+  const ctx = new AudioContext();
+  const audio = await ctx.decodeAudioData(buf);
+  const src = ctx.createBufferSource(); src.buffer = audio; src.connect(ctx.destination); src.start();
 }
 const fmt = (t: number) => new Date(t * 1000).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].created > 300;
@@ -57,7 +64,7 @@ defineEmits(["exit"]);
           <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image' }">
             <img v-if="m.kind === 'sticker'" :src="stickerUrl(m.body)" alt="贴纸" />
             <img v-else-if="m.kind === 'image'" :src="`/api/chat/${m.id}/media`" alt="图片" @click="preview = m.id" />
-            <audio v-else-if="m.kind === 'voice'" controls :src="`/api/chat/${m.id}/media`"></audio>
+            <button v-else-if="m.kind === 'voice'" class="voice-btn" @click="playVoice(m.id)">▶ 语音</button>
             <span v-else>{{ m.body }}</span>
           </div>
         </div>
@@ -107,4 +114,5 @@ footer input{flex:1;border:0;border-radius:999px;padding:12px 16px;font-size:15p
 .bubble.me *{color:#fff!important}
 .bubble.peer{background:#fffdf8!important;color:#4a3423!important;border:1px solid #e8d5b8}
 .chat-preview{position:fixed;inset:0;z-index:200;background:#000e;display:grid;place-items:center}.chat-preview img{max-width:100%;max-height:100%;object-fit:contain}
+.voice-btn{background:none;border:0;font-size:16px;color:inherit;padding:4px 8px}
 </style>
