@@ -70,11 +70,11 @@ defineEmits(["exit"]);
       <button @click="send('text', '❤️')">❤️ 爱心</button>
     </div>
     <footer>
-      <button @click="voiceMode = !voiceMode">{{ voiceMode ? "⌨️" : "🎤" }}</button>
+      <button @click="voiceMode = !voiceMode"><img class="chat-icon" src="./art/crayon/chat-mic.png" alt="语音" /></button>
       <button v-if="voiceMode" class="hold" @click="toggleRec">{{ rec ? "松开发送" : "按住说话" }}</button>
       <input v-else v-model="text" placeholder="发消息" @keyup.enter="send()" />
-      <button @click="showEmoji = !showEmoji; showPlus = false">😊</button>
-      <button v-if="!text" @click="showPlus = !showPlus; showEmoji = false">＋</button>
+      <button @click="showEmoji = !showEmoji; showPlus = false"><img class="chat-icon" src="./art/crayon/chat-emoji.png" alt="表情" /></button>
+      <button v-if="!text" @click="showPlus = !showPlus; showEmoji = false"><img class="chat-icon" src="./art/crayon/chat-plus.png" alt="更多" /></button>
       <button v-else class="send" @click="send()">发送</button>
     </footer>
   </div>
@@ -99,4 +99,9 @@ footer button{background:none;border:0;font-size:23px;color:#8a6a4f}
 footer input{flex:1;border:0;border-radius:999px;padding:12px 16px;font-size:15px;background:#fffaf2;color:#6b4f3a;box-shadow:inset 0 0 0 1px rgba(140,90,40,.10);outline:none}
 .hold{flex:1;background:#fffaf2!important;border-radius:999px;padding:12px;font-size:15px!important;font-weight:700;color:#6b4f3a!important;box-shadow:inset 0 0 0 1px rgba(140,90,40,.10)}
 .send{background:#b94f40!important;color:#fff;border-radius:999px;padding:10px 20px;font-size:15px!important;font-weight:800;box-shadow:0 6px 16px rgba(185,79,64,.35)}
+.chat-icon{width:30px;height:30px;object-fit:contain}
+.chat{background:#f7e8cf!important}
+.bubble.me{background:#e88a6d!important;color:#fff!important}
+.bubble.me *{color:#fff!important}
+.bubble.peer{background:#fffdf8!important;color:#4a3423!important;border:1px solid #e8d5b8}
 </style>

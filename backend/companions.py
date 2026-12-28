@@ -387,6 +387,7 @@ def register(app, auth, now, zone, clean_photo):
             "INSERT INTO chat_messages(uid,kind,body,created,mime,media) VALUES(?,?,?,?,?,?)",
             (u, kind, body.strip(), t, mime, media))
         push.enqueue(db, u, "chat", t)
+        db.commit()
         return {"id": cur.lastrowid, "uid": u, "kind": kind, "body": body.strip(), "created": t}
 
     @app.get("/api/chat/{key}/media")
