@@ -29,55 +29,103 @@ const stickerUrl = (n: string) => new URL(`./art/characters/${n}.png`, import.me
 let timer = 0;
 let loading = false;
 let stopped = false;
+let ctrl: AbortController | null = null; // in-flight list request
+let initialized = false; // initial latest page loaded at least once
+let readSent = 0; // highest id already submitted as read
 function nearBottom() {
   const el = box.value;
-  return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+  // No list element (unmounted / not rendered) is never "at bottom":
+  // that used to let a delayed response mark unseen messages read
+  // after the user had already left the chat.
+  return !!el && el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+}
+// Highest message id whose row actually intersects the visible list area.
+function visibleMaxId() {
+  const el = box.value;
+  if (!el || !el.isConnected || !msgs.value.length) return 0;
+  const view = el.getBoundingClientRect();
+  let max = 0;
+  for (const row of el.querySelectorAll<HTMLElement>(".row[data-id]")) {
+    const r = row.getBoundingClientRect();
+    if (r.top < view.bottom && r.bottom > view.top)
+      max = Math.max(max, Number(row.dataset.id) || 0);
+  }
+  return max;
 }
 async function markRead() {
-  const last = syncState.visibleReadId(nearBottom(), document.hidden);
-  if (!last) return;
-  await fetch("/api/chat/read", { method:"PUT", credentials:"include",
+  if (stopped || document.hidden || !box.value || !msgs.value.length) return;
+  // Submit only after rendering, from the real visible position, and
+  // re-validate the component is still alive and foregrounded.
+  await nextTick();
+  await new Promise((r) => requestAnimationFrame(r));
+  if (stopped || document.hidden) return;
+  const last = visibleMaxId();
+  if (!last || last <= readSent) return;
+  const prev = readSent;
+  readSent = last;
+  syncState.readUpTo = Math.max(syncState.readUpTo, last);
+  const ok = await fetch("/api/chat/read", { method:"PUT", credentials:"include",
     headers:{"X-Home":"1","Content-Type":"application/json"},
-    body: JSON.stringify({ last_read: last }) }).catch(()=>null);
+    body: JSON.stringify({ last_read: last }) }).then(r=>r.ok).catch(()=>false);
+  if (!ok && readSent === last) readSent = prev; // allow a later retry
 }
 async function load(initial=false) {
   if (loading || stopped) return;
+  // Until the initial latest page succeeds, every poll retries it.
+  // Falling through to after=0 would walk from the oldest message and
+  // lose history paging state.
+  const first = initial || !initialized;
   loading = true;
+  const c = new AbortController();
+  ctrl = c;
   try {
-    const follow = initial || nearBottom();
-    const url = initial ? `/api/chat?limit=50` : `/api/chat?after=${syncState.syncCursor}&limit=50`;
-    const r = await fetch(url, { credentials:"include" });
+    const url = first ? `/api/chat?limit=50` : `/api/chat?after=${syncState.syncCursor}&limit=50`;
+    const r = await fetch(url, { credentials:"include", signal:c.signal });
+    if (stopped) return;
     if (!r.ok) return;
     const data = await r.json();
-    const fresh = initial ? syncState.applyInitial(data.messages||[], !!data.has_more)
-                          : syncState.applyIncremental(data.messages||[]);
+    if (stopped) return;
+    // Decide following from the position when the response lands, not
+    // when it was sent: the user may have scrolled up to read history
+    // while it was in flight.
+    const follow = first || nearBottom();
+    const fresh = first ? syncState.applyInitial(data.messages||[], !!data.has_more)
+                        : syncState.applyIncremental(data.messages||[]);
+    if (first) initialized = true;
     publish();
     const peerFresh = fresh.filter(m=>m.uid!==s.me).length;
-    if (follow) { scroll(); newBelow.value=0; void markRead(); }
+    if (follow) { newBelow.value=0; await scroll(); if (!stopped) await markRead(); }
     else if (peerFresh) newBelow.value += peerFresh;
-  } catch { /* poll retries */ } finally { loading=false; }
+  } catch { /* poll retries; abort on unmount lands here too */ }
+  finally { loading=false; if (ctrl===c) ctrl=null; }
 }
 async function loadOlder() {
-  if (loading || !syncState.historyHasMore || !msgs.value.length) return;
+  if (loading || stopped || !initialized || !syncState.historyHasMore || !msgs.value.length) return;
   loading = true;
+  const c = new AbortController();
+  ctrl = c;
   const el = box.value; const oldH = el?.scrollHeight||0, oldTop = el?.scrollTop||0;
   try {
-    const r = await fetch(`/api/chat?before=${syncState.historyCursor}&limit=50`, {credentials:"include"});
+    const r = await fetch(`/api/chat?before=${syncState.historyCursor}&limit=50`, {credentials:"include", signal:c.signal});
+    if (stopped) return;
     if (!r.ok) return;
     const data = await r.json();
+    if (stopped) return;
     syncState.applyHistory(data.messages||[], !!data.has_more);
     publish();
     await nextTick();
-    if (el) el.scrollTop = oldTop + (el.scrollHeight - oldH);
-  } catch {} finally { loading=false; }
+    if (!stopped && el) el.scrollTop = oldTop + (el.scrollHeight - oldH);
+  } catch {} finally { loading=false; if (ctrl===c) ctrl=null; }
 }
 function onScroll() {
-  const el=box.value; if(!el) return;
+  const el=box.value; if(!el || stopped) return;
   if (el.scrollTop < 80) void loadOlder();
   if (nearBottom()) { newBelow.value=0; void markRead(); }
 }
-function jumpLatest(){ newBelow.value=0; scroll(); void markRead(); }
-function scroll() { nextTick(() => box.value && (box.value.scrollTop = box.value.scrollHeight)); }
+async function jumpLatest(){ newBelow.value=0; await scroll(); await markRead(); }
+function scroll() {
+  return nextTick(() => { if (!stopped && box.value) box.value.scrollTop = box.value.scrollHeight; });
+}
 
 // --- Visible-area management (iOS keyboard) ---
 // The chat container is sized to the visual viewport, so the input bar
@@ -138,20 +186,21 @@ async function deliver(snap:Snap):Promise<boolean>{
   try{
     const r=await fetch("/api/chat",{method:"POST",credentials:"include",headers:{"X-Home":"1"},body:fd});
     if(!r.ok) throw Error();
-    const msg=await r.json(); syncState.applySent(msg); publish(); scroll(); return true;
+    const msg=await r.json(); if(stopped) return true;
+    syncState.applySent(msg); publish(); void scroll(); return true;
   }catch{ return false; }
 }
 async function send(kind="text", body=text.value, file?:File){
   const snap:Snap={kind,body,file,id:crypto.randomUUID()};
   if(kind==="text"){ if(!body.trim()) return; if(text.value===body) text.value=""; }
   showEmoji.value=showPlus.value=false;
-  if(!(await deliver(snap))){ failed.value.push(snap); home.toast("没发出去，点重试"); }
-  else void load();
+  if(!(await deliver(snap))){ if(!stopped){ failed.value.push(snap); home.toast("没发出去，点重试"); } }
+  else if(!stopped) void load();
 }
 async function retry(i:number){
   const snap=failed.value[i]; if(!snap) return;
-  if(await deliver(snap)){ failed.value.splice(i,1); void load(); }
-  else home.toast("还是没发出去，检查网络");
+  if(await deliver(snap)){ if(!stopped){ failed.value.splice(i,1); void load(); } }
+  else if(!stopped) home.toast("还是没发出去，检查网络");
 }
 function onEnter(e:KeyboardEvent){ if(e.isComposing||(e as any).keyCode===229) return; void send(); }
 function onFile(e:Event){ const f=(e.target as HTMLInputElement).files?.[0]; if(f) void send("image","",f); (e.target as HTMLInputElement).value=""; }
@@ -183,7 +232,7 @@ async function recDown(e:PointerEvent){
 function recMove(e:PointerEvent){ cancelHint.value=recStartY-e.clientY>70; recCancelled=cancelHint.value; }
 function recUp(){ recSession.invalidate(); if(rec) rec.stop(); }
 function recCancel(){ recSession.invalidate(); recCancelled=true; if(rec) rec.stop(); }
-function onHide(){ if(document.hidden){ recCancel(); stopVoice(); } else void load(); }
+function onHide(){ if(stopped) return; if(document.hidden){ recCancel(); stopVoice(); } else void load(); }
 // single playback, tap again to stop
 let audioCtx:AudioContext|null=null, audioSrc:AudioBufferSourceNode|null=null;
 function stopVoice(){ try{audioSrc?.stop();}catch{} audioSrc=null; playingId.value=0; }
@@ -194,8 +243,10 @@ async function playVoice(id:number){
     const r=await fetch(`/api/chat/${id}/media`,{credentials:"include"});
     if(!r.ok) throw Error();
     const buf=await r.arrayBuffer();
+    if(stopped) return;
     audioCtx??=new AudioContext();
     const audio=await audioCtx.decodeAudioData(buf);
+    if(stopped) return;
     audioSrc=audioCtx.createBufferSource(); audioSrc.buffer=audio;
     audioSrc.connect(audioCtx.destination); playingId.value=id;
     audioSrc.onended=()=>{ if(playingId.value===id) playingId.value=0; };
@@ -217,7 +268,7 @@ onMounted(() => {
   document.addEventListener("visibilitychange", onVisible);
 });
 onUnmounted(() => {
-  stopped=true; clearInterval(timer); recCancel(); releaseMic(); stopVoice();
+  stopped=true; ctrl?.abort(); clearInterval(timer); recCancel(); releaseMic(); stopVoice();
   document.removeEventListener("visibilitychange", onHide);
   if (raf) cancelAnimationFrame(raf);
   window.visualViewport?.removeEventListener("resize", scheduleViewport);
@@ -236,7 +287,7 @@ defineEmits(["exit"]);
     <div ref="box" class="msgs" @scroll="onScroll">
       <template v-for="(m, i) in msgs" :key="m.id">
         <p v-if="gap(i)" class="time">{{ fmt(m.created) }}</p>
-        <div class="row" :class="{ mine: m.uid === s.me }">
+        <div class="row" :data-id="m.id" :class="{ mine: m.uid === s.me }">
           <img class="avatar" :src="stickerUrl(m.uid === 1 ? 'bear-idle' : 'bunny-idle')" alt="" />
           <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image' }">
             <img v-if="m.kind === 'sticker'" :src="stickerUrl(m.body)" alt="贴纸" />
