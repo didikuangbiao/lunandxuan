@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 import Sketch from "./Sketch.vue";
 import Character from "./Character.vue";
 import { characterFor, type Pose } from "./characters";
@@ -22,12 +22,36 @@ const moodPose = (id: number): Pose => {
     w ?? 1
   ] || "idle") as Pose;
 };
+const idleAct = ref<{ uid: number; pose: Pose } | null>(null);
+let idleTimer = 0;
+const idlePoses: Pose[] = ["stretch", "tea", "read", "dance", "wave", "happy"];
+function scheduleIdle() {
+  idleTimer = window.setTimeout(
+    () => {
+      if (!props.hug && !props.react) {
+        const uid = Math.random() < 0.5 ? 1 : 2;
+        idleAct.value = {
+          uid,
+          pose: idlePoses[Math.floor(Math.random() * idlePoses.length)],
+        };
+        window.setTimeout(() => (idleAct.value = null), 3800);
+      }
+      scheduleIdle();
+    },
+    9000 + Math.random() * 9000,
+  );
+}
+onMounted(scheduleIdle);
+onUnmounted(() => clearTimeout(idleTimer));
 const poseFor = (id: number): Pose => {
   if (props.react && props.react.uid === id) return props.react.pose as Pose;
   if (props.react && id === props.me && props.react.selfPose)
     return props.react.selfPose as Pose;
   if (id === props.me && Date.now() - waveAt.value < 1500) return "wave";
-  return moodPose(id);
+  const mood = moodPose(id);
+  if (idleAct.value?.uid === id && (mood === "idle" || mood === "happy"))
+    return idleAct.value.pose;
+  return mood;
 };
 function onTap(id: number) {
   if (id === props.me) waveAt.value = Date.now();

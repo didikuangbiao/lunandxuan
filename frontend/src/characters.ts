@@ -12,7 +12,11 @@ export type Pose =
   | "sleep"
   | "pat"
   | "kiss"
-  | "sad";
+  | "sad"
+  | "stretch"
+  | "tea"
+  | "read"
+  | "dance";
 
 import bearBody from "./art/bear-body.png";
 import bearHead from "./art/bear-head.png";

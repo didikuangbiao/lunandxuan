@@ -324,7 +324,7 @@ function animate() {
 const react = ref<{ uid: number; pose: string; selfPose?: string; at: number } | null>(null);
 function doReact(uid: number, pose: string, selfPose?: string) {
   react.value = { uid, pose, selfPose, at: Date.now() };
-  window.setTimeout(() => (react.value = null), 2200);
+  window.setTimeout(() => (react.value = null), 3400);
 }
 async function tap(id: number) {
   if (id === s.value.me)
@@ -339,6 +339,11 @@ async function interact(kind: string) {
       animate();
       home.toast("抱抱已送给" + name(other));
     }
+    return;
+  }
+  if (kind === "tea" || kind === "dance") {
+    doReact(other, kind, kind);
+    home.toast(kind === "tea" ? "一起喝奶茶啦" : "一起跳舞啦");
     return;
   }
   if (await home.send("interact", { kind })) {
@@ -871,6 +876,8 @@ onUnmounted(() => {
                   <button @click="interact('hug')">抱抱</button>
                   <button @click="interact('pat')">摸摸头</button>
                   <button @click="interact('kiss')">亲亲</button>
+                  <button @click="interact('tea')">喂奶茶</button>
+                  <button @click="interact('dance')">一起跳舞</button>
                 </div>
               </template>
               <template v-if="panel === '心情天气'">

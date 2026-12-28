@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import type { CharacterDef, Pose } from "./characters";
 
 const props = withDefaults(
@@ -9,6 +9,18 @@ const props = withDefaults(
 const c = computed(() => props.character.colors);
 const eyesClosed = computed(() =>
   ["sleep", "happy", "kiss"].includes(props.pose),
+);
+const prevPose = ref<Pose | null>(null);
+let fadeTimer = 0;
+watch(
+  () => props.pose,
+  (next, prev) => {
+    if (prev && next !== prev) {
+      prevPose.value = prev;
+      clearTimeout(fadeTimer);
+      fadeTimer = window.setTimeout(() => (prevPose.value = null), 300);
+    }
+  },
 );
 const place = (v?: [number, number, number]) =>
   v ? { width: v[0] + "%", left: v[1] + "%", bottom: v[2] + "%" } : {};
@@ -23,8 +35,14 @@ const place = (v?: [number, number, number]) =>
   >
     <span class="ground"></span>
     <img
+      v-if="prevPose"
+      class="sprite sprite-prev"
+      :src="character.poses[prevPose] || character.poses.idle"
+      alt=""
+    />
+    <img
       :key="pose"
-      class="sprite"
+      class="sprite sprite-in"
       :src="character.poses[pose] || character.poses.idle"
       alt=""
     />
@@ -534,7 +552,7 @@ const place = (v?: [number, number, number]) =>
   to { transform: rotate(8deg) translateY(8%); }
 }
 
-/* 姿势图皮肤：整图姿势 + 呼吸/蹦跳/影子 */
+/* 姿势图皮肤：交叉淡入 + 弹性节奏 + 次级摆动，去僵硬 */
 .rig-sprite {
   position: relative;
   width: 100%;
@@ -548,7 +566,8 @@ const place = (v?: [number, number, number]) =>
   height: 6%;
   border-radius: 50%;
   background: radial-gradient(ellipse, #7c4a2d38, transparent 70%);
-  animation: shadow-breathe 3.8s ease-in-out infinite alternate;
+  animation: shadow-breathe 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  will-change: transform, opacity;
 }
 .rig-sprite .sprite {
   position: absolute;
@@ -559,8 +578,18 @@ const place = (v?: [number, number, number]) =>
   pointer-events: none;
   user-select: none;
   transform-origin: 50% 94%;
-  animation: img-breathe 3.8s ease-in-out infinite alternate;
+  animation: sp-idle 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
   filter: drop-shadow(0 4px 4px #7c4a2d22);
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+.rig-sprite .sprite-prev {
+  animation: sp-fade-out 0.3s ease-out forwards;
+}
+.rig-sprite .sprite-in {
+  animation:
+    sp-fade-in 0.3s ease-out,
+    sp-idle 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 .rig-sprite.flip .sprite { scale: -1 1; }
 .rig-sprite .fx {
@@ -571,16 +600,97 @@ const place = (v?: [number, number, number]) =>
 .rig-sprite .heart { right: 4%; top: 6%; font-size: 26px; color: #f28b82; }
 .rig-sprite .spark { right: 8%; top: 2%; font-size: 20px; color: #e8a13c; }
 .rig-sprite .zzz { right: 2%; top: 0; font-size: 15px; color: #66658d; font-weight: 700; }
-.rig-sprite.wave .sprite { animation: img-rock 0.9s ease-in-out infinite alternate; }
-.rig-sprite.happy .sprite { animation: img-bounce 0.66s ease-in-out infinite alternate; }
-.rig-sprite.happy .ground { animation: shadow-bounce 0.66s ease-in-out infinite alternate; }
-.rig-sprite.hug .sprite, .rig-sprite.kiss .sprite { animation: img-lean 1.5s ease-in-out infinite alternate; }
-.rig-sprite.pat .sprite { animation: img-pat 1.1s ease-in-out infinite; }
-.rig-sprite.sleep .sprite { animation: img-breathe 5.8s ease-in-out infinite alternate; }
-.rig-sprite.sad .sprite { animation: img-breathe 6.5s ease-in-out infinite alternate; filter: saturate(0.78) drop-shadow(0 4px 4px #7c4a2d22); }
-.pose-fade-enter-active, .pose-fade-leave-active { transition: opacity 0.22s ease, transform 0.22s ease; }
-.pose-fade-enter-from { opacity: 0; }
-.pose-fade-leave-to { opacity: 0; }
+.rig-sprite.wave .sprite-in {
+  animation: sp-fade-in 0.3s ease-out, sp-rock 1.15s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.rig-sprite.happy .sprite-in {
+  animation: sp-fade-in 0.3s ease-out, sp-bounce 0.78s cubic-bezier(0.34, 1.3, 0.64, 1) infinite;
+}
+.rig-sprite.happy .ground { animation: shadow-bounce 0.78s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+.rig-sprite.hug .sprite-in, .rig-sprite.kiss .sprite-in {
+  animation: sp-fade-in 0.3s ease-out, sp-lean 2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.rig-sprite.pat .sprite-in {
+  animation: sp-fade-in 0.3s ease-out, sp-pat 1.25s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.rig-sprite.sleep .sprite-in {
+  animation: sp-fade-in 0.3s ease-out, sp-sleep 5.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.rig-sprite.sad .sprite-in {
+  animation: sp-fade-in 0.3s ease-out, sp-sad 6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  filter: saturate(0.78) drop-shadow(0 4px 4px #7c4a2d22);
+}
+@keyframes sp-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes sp-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes sp-idle {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg); }
+  30% { transform: translate3d(0, -0.7%, 0) scale(1.008, 1.02) rotate(0.6deg); }
+  55% { transform: translate3d(0, -0.9%, 0) scale(1.01, 1.024) rotate(0.2deg); }
+  78% { transform: translate3d(0, -0.3%, 0) scale(1.004, 1.01) rotate(-0.5deg); }
+}
+@keyframes sp-rock {
+  0%, 100% { transform: rotate(-2.6deg) translate3d(0, 0, 0); }
+  50% { transform: rotate(2.6deg) translate3d(0, -1.6%, 0) scale(1.005, 1.015); }
+}
+@keyframes sp-bounce {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.035, 0.945); }
+  35% { transform: translate3d(0, -6.5%, 0) scale(0.975, 1.045) rotate(-1deg); }
+  55% { transform: translate3d(0, -7.5%, 0) scale(0.985, 1.03) rotate(1deg); }
+  78% { transform: translate3d(0, -1%, 0) scale(1.01, 0.985); }
+}
+@keyframes sp-lean {
+  0%, 100% { transform: rotate(-1.4deg) translate3d(-0.8%, 0, 0) scale(1, 1); }
+  50% { transform: rotate(2.6deg) translate3d(2.8%, -0.6%, 0) scale(1.008, 1.018); }
+}
+@keyframes sp-pat {
+  0%, 100% { transform: rotate(0deg) translate3d(0, 0, 0) scale(1, 1); }
+  38% { transform: rotate(1.8deg) translate3d(0, 2.2%, 0) scale(1.02, 0.955); }
+  62% { transform: rotate(1.2deg) translate3d(0, 1.4%, 0) scale(1.012, 0.975); }
+}
+@keyframes sp-sleep {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg); }
+  50% { transform: translate3d(0, -0.5%, 0) scale(1.012, 1.026) rotate(0.4deg); }
+}
+@keyframes sp-sad {
+  0%, 100% { transform: translate3d(0, 0.4%, 0) scale(1.004, 0.992) rotate(0deg); }
+  50% { transform: translate3d(0, 0, 0) scale(1, 1) rotate(-0.4deg); }
+}
+.rig-sprite.stretch .sprite-in {
+  animation: sp-fade-in 0.3s ease-out, sp-stretch 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.rig-sprite.tea .sprite-in {
+  animation: sp-fade-in 0.3s ease-out, sp-sip 2.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.rig-sprite.read .sprite-in {
+  animation: sp-fade-in 0.3s ease-out, sp-read 3.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.rig-sprite.dance .sprite-in {
+  animation: sp-fade-in 0.3s ease-out, sp-dance 0.9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.rig-sprite.dance .ground { animation: shadow-bounce 0.9s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+@keyframes sp-stretch {
+  0%, 100% { transform: scale(1, 1) rotate(0deg); }
+  40% { transform: scale(0.985, 1.045) rotate(-1.2deg) translate3d(0, -0.8%, 0); }
+  70% { transform: scale(0.99, 1.035) rotate(1.2deg) translate3d(0, -0.6%, 0); }
+}
+@keyframes sp-sip {
+  0%, 100% { transform: rotate(0deg) translate3d(0, 0, 0); }
+  45% { transform: rotate(1.6deg) translate3d(0, 1%, 0) scale(1.01, 0.99); }
+}
+@keyframes sp-read {
+  0%, 100% { transform: rotate(-0.8deg) translate3d(0, 0, 0); }
+  50% { transform: rotate(0.8deg) translate3d(0, -0.5%, 0) scale(1.006, 1.014); }
+}
+@keyframes sp-dance {
+  0%, 100% { transform: rotate(-3.4deg) translate3d(0, 0, 0) scale(1.02, 0.97); }
+  50% { transform: rotate(3.4deg) translate3d(0, -4.5%, 0) scale(0.985, 1.03); }
+}
 @media (prefers-reduced-motion: reduce) {
   .rig *, .rig-img *, .rig-sprite * {
     animation: none !important;

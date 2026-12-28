@@ -13,6 +13,10 @@ const poses: { id: Pose; label: string }[] = [
   { id: "pat", label: "摸摸头" },
   { id: "sleep", label: "睡觉" },
   { id: "sad", label: "难过" },
+  { id: "stretch", label: "伸懒腰" },
+  { id: "tea", label: "喝奶茶" },
+  { id: "read", label: "看书" },
+  { id: "dance", label: "跳舞" },
 ];
 const pose = ref<Pose>("wave");
 const home = useHome();
