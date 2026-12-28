@@ -240,7 +240,7 @@ def snapshot(db, u):
         "now": stamp,
         "today": today(),
         "couple": rows("SELECT * FROM couples")[0],
-        "users": rows("SELECT id,name,animal FROM users ORDER BY id"),
+        "users": rows("SELECT id,name,animal,city FROM users ORDER BY id"),
         "alerts": rows(
             "SELECT id,kind,at FROM alerts WHERE uid=? ORDER BY id DESC LIMIT 100", u
         ),
@@ -286,6 +286,44 @@ def character(data: CharacterChoice, user=AUTH):
         "没有这个角色",
     )
     user[0].execute("UPDATE users SET animal=? WHERE id=?", (data.animal, user[1]))
+
+
+class CityChoice(BaseModel):
+    city: str
+
+
+@app.put("/api/city")
+def city(data: CityChoice, user=AUTH):
+    name = data.city.strip()[:20]
+    check(bool(name), "城市不能为空")
+    user[0].execute("UPDATE users SET city=? WHERE id=?", (name, user[1]))
+
+
+_weather_cache = {}
+
+
+@app.get("/api/weather")
+def weather(lat: float, lon: float, user=AUTH):
+    import json as _json
+    import time as _time
+    import urllib.request
+
+    key = (round(lat, 2), round(lon, 2))
+    hit = _weather_cache.get(key)
+    if hit and _time.time() - hit[0] < 1800:
+        return hit[1]
+    url = (
+        "https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
+        "&current=weather_code,temperature_2m" % (lat, lon)
+    )
+    with urllib.request.urlopen(url, timeout=10) as r:
+        data = _json.loads(r.read())
+    out = {
+        "code": data["current"]["weather_code"],
+        "temp": round(data["current"]["temperature_2m"]),
+    }
+    _weather_cache[key] = (_time.time(), out)
+    return out
 
 
 @app.put("/api/dates")

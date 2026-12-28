@@ -164,6 +164,11 @@ def snapshot(db, u, dt):
         decorations=rows("SELECT * FROM decorations"),
         care=rows("SELECT * FROM care ORDER BY id DESC LIMIT 80"),
         flowers=rows("SELECT * FROM flowers ORDER BY id DESC"),
+        capsules=rows(
+            "SELECT id,uid,at,due,opened,CASE WHEN due<=? THEN body ELSE '' END AS body FROM capsules ORDER BY due",
+            stamp,
+        ),
+        rps=rows("SELECT * FROM rps ORDER BY id DESC LIMIT 40"),
         keepsakes=rows(
             "SELECT id,uid,kind,spot,body,at,due,seen,mime,transcript FROM keepsakes WHERE uid=? OR due<=? ORDER BY id DESC",
             u,
@@ -285,6 +290,27 @@ def register(app, auth, now, zone, clean_photo):
                 require(r.value <= 3)
                 db.execute("UPDATE cottage SET outfit=?", (r.value,))
             db.execute("INSERT INTO care(uid,action,at) VALUES(?,?,?)", (u, a, t))
+
+
+    @app.post("/api/capsule")
+    def capsule(data: dict, user=auth):
+        db, u = user
+        body = str(data.get("body", "")).strip()[:2000]
+        due = int(data.get("due", 0))
+        require(body and due > now(), "写点什么，并选未来的日期")
+        db.execute(
+            "INSERT INTO capsules(uid,body,at,due) VALUES(?,?,?,?)",
+            (u, body, now(), due),
+        )
+        push.enqueue(db, 3 - u, "capsule", now(), "c" + str(due))
+
+    @app.post("/api/rps")
+    def rps(data: dict, user=auth):
+        db, u = user
+        choice = int(data.get("choice", -1))
+        require(choice in (0, 1, 2), "出拳无效")
+        db.execute("INSERT INTO rps(uid,choice,at) VALUES(?,?,?)", (u, choice, now()))
+        push.enqueue(db, 3 - u, "rps", now(), "r" + str(now()))
 
     @app.post("/api/keepsakes")
     def save(

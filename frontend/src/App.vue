@@ -5,8 +5,21 @@ import SignIn from "./SignIn.vue";
 import PushSettings from "./PushSettings.vue";
 import Sketch from "./Sketch.vue";
 import Companions from "./Companions.vue";
+import Play from "./Play.vue";
 import CharacterPreview from "./CharacterPreview.vue";
 const companions = ref<InstanceType<typeof Companions>>();
+const immersive = ref(false);
+const worldConfirm = ref(false);
+const noRemind = ref(false);
+function askWorld() {
+  if (localStorage.getItem("world-no-remind")) immersive.value = true;
+  else worldConfirm.value = true;
+}
+function confirmWorld() {
+  if (noRemind.value) localStorage.setItem("world-no-remind", "1");
+  worldConfirm.value = false;
+  immersive.value = true;
+}
 const editing = ref(false),
   meeting = ref(false);
 function meetRoom() {
@@ -24,6 +37,18 @@ import {
 } from "./store";
 import { dayOf, days, display, grid, shift } from "./date";
 import { poster } from "./export";
+import { useVisit } from "./life";
+import { useSky } from "./sky";
+const { setCity } = useSky();
+const city = ref(localStorage.getItem("sky-city") || "");
+async function saveCity() {
+  if (!city.value.trim()) return;
+  const ok = await setCity(city.value.trim());
+  if (ok) home.send("city", { city: city.value.trim() }, "PUT");
+  home.toast(ok ? "城市已保存，环境跟着变啦" : "没找到这个城市，换个写法");
+}
+const { live } = useVisit(() => "home");
+const night = computed(() => { const h = new Date().getHours(); return h >= 21 || h < 6; });
 const home = useHome();
 const inside = ref(false),
   artwork = ref(0);
@@ -83,6 +108,11 @@ const card = computed(() => s.value.events.find((x) => x.status === "pending"));
 const meetIn = computed(() =>
   s.value.couple.meet ? days(s.value.couple.meet, s.value.today) : -1,
 );
+const celebrate = computed(() => {
+  if (!s.value.couple.start) return meetIn.value === 0;
+  const d = days(s.value.today, s.value.couple.start) + 1;
+  return d % 100 === 0 || meetIn.value === 0;
+});
 const text = ref(""),
   token = ref(""),
   start = ref(""),
@@ -179,6 +209,42 @@ function choose(d: string) {
   selected.value = d;
   month.value = d.slice(0, 7);
   filter.value = "日历";
+}
+let touchX = 0, touchY = 0, swiping = false;
+const dragX = ref(0);
+const dragging = ref(false);
+function onTouchStart(e: TouchEvent) {
+  touchX = e.touches[0].clientX;
+  touchY = e.touches[0].clientY;
+  swiping = false;
+}
+function onTouchMove(e: TouchEvent) {
+  const dx = e.touches[0].clientX - touchX;
+  const dy = e.touches[0].clientY - touchY;
+  if (!swiping && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.4)
+    swiping = true;
+  if (swiping) {
+    dragging.value = true;
+    const limit = page.value ? dx > 0 : dx < 0;
+    dragX.value = limit ? dx * 0.55 : dx * 0.12;
+  }
+}
+function onTouchEnd(e: TouchEvent) {
+  const dx = e.changedTouches[0].clientX - touchX;
+  dragging.value = false;
+  dragX.value = 0;
+  if (swiping && Math.abs(dx) > 70) {
+    if (dx < 0 && !page.value) go(1);
+    else if (dx > 0 && page.value) go(0);
+  }
+  swiping = false;
+}
+let navDragX = 0;
+function navTouchStart(e: TouchEvent) { navDragX = e.touches[0].clientX; }
+function navTouchMove(e: TouchEvent) {
+  const dx = e.touches[0].clientX - navDragX;
+  if (dx > 34 && !page.value) { go(1); navDragX = e.touches[0].clientX; }
+  else if (dx < -34 && page.value) { go(0); navDragX = e.touches[0].clientX; }
 }
 function go(i: number) {
   home.notice = "";
@@ -336,6 +402,7 @@ async function interact(kind: string) {
   close();
   if (kind === "hug") {
     if (!hugging.value && (await home.send("hug"))) {
+      navigator.vibrate?.([40, 60, 40]);
       animate();
       home.toast("抱抱已送给" + name(other));
     }
@@ -401,9 +468,11 @@ const alertNames: Record<string, string> = {
   hug_seen: "抱抱被收下啦",
   pat: "被摸摸头啦",
   kiss: "收到一个亲亲",
+  mood: "对方报了心情",
+  reply: "消息有回复",
+  rps: "猜拳出拳啦",
+  capsule: "埋下时光胶囊",
   card: "收到和好卡",
-  reply: "和好卡有回复",
-  mood: "心情更新了",
 };
 async function readAlert(a: { id: number; kind: string }) {
   if (!(await home.send("account/read", { id: String(a.id) }))) return;
@@ -492,7 +561,7 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <main :class="{ guest: !s, today: s && !page, memories: s && page }">
+  <main :class="{ guest: !s, today: s && !page, memories: s && page, night }" @touchstart.passive="onTouchStart" @touchmove.passive="onTouchMove" @touchend.passive="onTouchEnd" :style="{ transform: dragX ? `translateX(${dragX}px)` : undefined, transition: dragging ? 'none' : 'transform 0.38s cubic-bezier(0.22,0.9,0.3,1)' }">
     <button v-if="home.error" class="error" @click="home.sync()">
       {{ home.error }}
     </button>
@@ -505,6 +574,9 @@ onUnmounted(() => {
         :names="['小熊', '小兔']"
         :me="0"
       />
+      <div v-if="!home.ready" class="skeleton" aria-hidden="true">
+        <i></i><i></i><i></i>
+      </div>
       <section class="welcome" v-if="home.ready">
         <h1>两个城市，同一天</h1>
         <p>把今天的小事，留给彼此。</p>
@@ -557,16 +629,23 @@ onUnmounted(() => {
             :names="names"
             :me="s.me"
             :react="react"
+            :online="live?.online"
+            :celebrate="celebrate"
             @tap="tap"
+            @enter="immersive = true"
           />
           <button class="meet" @click="show('设置')">
-            <img src="./art/date.png" alt="" />{{
-              meetIn < 0
-                ? "约定下次见面"
-                : meetIn === 0
-                  ? "今天就要见面啦！"
-                  : "距离下次见面还有 " + meetIn + " 天"
-            }}<Sketch name="前进" />
+            <template v-if="meetIn > 0">
+              <span>距离下次见面</span>
+              <strong>{{ meetIn }}</strong>
+              <span>天</span>
+              <i class="meet-bar"><b :style="{ width: Math.max(6, 100 - meetIn * 3) + '%' }"></b></i>
+            </template>
+            <template v-else>
+              <img src="./art/date.png" alt="" />{{
+                meetIn === 0 ? "今天就要见面啦！" : "约定下次见面"
+              }}<Sketch name="前进" />
+            </template>
           </button>
         </section>
         <div class="moods">
@@ -585,6 +664,12 @@ onUnmounted(() => {
           </button>
           <button @click="tap(s.me)">
             <img src="./art/sun.png" alt="" />报个心情
+          </button>
+          <button @click="show('时光胶囊')">💌 时光胶囊</button>
+          <button @click="show('猜拳奶茶')">✊ 猜拳奶茶</button>
+          <button @click="show('我们的回顾')">📖 我们的回顾</button>
+          <button @click="companions?.open('声音日记')">
+            <Sketch name="相机" />声音日记
           </button>
         </div>
         <p class="note" v-for="m in moods.filter((m) => m.body)" :key="m.uid">
@@ -780,16 +865,43 @@ onUnmounted(() => {
           </button>
         </div>
         <div v-if="!visible.length" class="empty">
-          <img src="./art/hug.png" alt="" /><b>{{ emptyText[filter] }}</b>
+          <img src="./art/empty-book.jpg" alt="" /><b>{{ emptyText[filter] }}</b>
         </div>
       </template>
-      <nav>
+      <div v-if="worldConfirm" class="world-confirm" @click.self="worldConfirm = false">
+        <section>
+          <h2>进入我们的世界？</h2>
+          <p>全屏陪小熊和小兔待一会儿。</p>
+          <button class="primary" @click="confirmWorld">进入</button>
+          <label><input type="checkbox" v-model="noRemind" /> 以后不再提示</label>
+          <button class="link" @click="worldConfirm = false">先不进</button>
+        </section>
+      </div>
+      <Transition name="world">
+        <div v-if="immersive" class="world">
+          <Scene
+            class="world-scene"
+            :moods="moods"
+            :hug="hugging"
+            :mail="false"
+            :names="names"
+            :me="s.me"
+            :react="react"
+            :online="live?.online"
+            :celebrate="celebrate"
+            @tap="tap"
+          />
+          <button class="world-exit" @click="immersive = false">回到今天 ✕</button>
+          <p class="world-hint">点一点我们，陪你待一会儿</p>
+        </div>
+      </Transition>
+      <Teleport to="body"><nav v-if="!panel" @touchstart.passive="navTouchStart" @touchmove.passive="navTouchMove">
         <button :class="{ active: !page }" @click="go(0)">
           <img src="./art/home.png" alt="" />今天</button
         ><button :class="{ active: page }" @click="go(1)">
           <img src="./art/book.png" alt="" />回忆
         </button>
-      </nav>
+      </nav></Teleport>
       <Room
         v-if="inside"
         :initial="artwork"
@@ -841,6 +953,15 @@ onUnmounted(() => {
                   }}</small>
                 </button>
               </template>
+              <template v-else-if="panel === '时光胶囊'">
+                <Play :life="s.life" :names="names" tab="capsule" />
+              </template>
+              <template v-else-if="panel === '猜拳奶茶'">
+                <Play :life="s.life" :names="names" tab="game" />
+              </template>
+              <template v-else-if="panel === '我们的回顾'">
+                <Play :life="s.life" :names="names" tab="review" />
+              </template>
               <template v-else-if="panel === '设置'">
                 <button class="alert-line" @click="show('账号与安全')">
                   账号与安全 <span>›</span>
@@ -861,6 +982,12 @@ onUnmounted(() => {
                 >
                   保存日期
                 </button>
+                <label
+                  >我所在的城市（只存在这台手机，不获取定位）<input
+                    v-model="city"
+                    placeholder="比如：深圳"
+                /></label>
+                <button class="primary" @click="saveCity">保存城市</button>
                 <PushSettings />
                 <CharacterPreview />
                 <p>

@@ -30,7 +30,7 @@ export type State = {
   now: number;
   today: string;
   couple: { start: string | null; meet: string | null };
-  users: { id: number; name: string; animal?: string }[];
+  users: { id: number; name: string; animal?: string; city?: string }[];
   diaries: Diary[];
   moods: Mood[];
   questions: Question[];

@@ -4,6 +4,7 @@ import { useHome } from "./store";
 import { ritual } from "./life";
 import { display } from "./date";
 import Sleeper from "./Sleeper.vue";
+import embrace from "./art/embrace.png";
 const home = useHome(),
   s = computed(() => home.state!),
   life = computed(() => s.value.life);
@@ -34,7 +35,8 @@ function has(a: string) {
     <div class="lamp" aria-hidden="true"><i></i></div>
     <span v-if="has('晚安吻')" class="kiss" aria-hidden="true">♡</span>
     <span v-if="has('摸摸头')" class="pat" aria-hidden="true">✧</span>
-    <div class="pillows" :class="{ both: mine && other }">
+    <img v-if="mine && other" class="bed-embrace" :src="embrace" alt="" />
+    <div v-else class="pillows" :class="{ both: mine && other }">
       <div
         v-for="i in [1, 2]"
         :key="i"
@@ -89,8 +91,8 @@ function has(a: string) {
 .bed {
   position: relative;
   background:
-    radial-gradient(circle at 82% 8%, #ffe9b8 0 26px, transparent 70px),
-    linear-gradient(160deg, #26345c, #6f6990 58%, #e9a37e);
+    linear-gradient(#26345c66, #26345c33),
+    url("./art/bedroom-watercolor.jpg") center/cover;
   border: 6px solid #a96c48;
   border-radius: 60px 60px 20px 20px;
   overflow: hidden;
@@ -292,5 +294,18 @@ function has(a: string) {
   .star, .kiss, .pat, .sleep, .sleep b, .bed .pillows img {
     animation: none;
   }
+}
+</style>
+
+<style scoped>
+.bed-embrace {
+  position: absolute;
+  left: 50%;
+  bottom: 16%;
+  width: 62%;
+  transform: translateX(-50%);
+  animation: img-breathe 4.2s ease-in-out infinite alternate;
+  transform-origin: 50% 94%;
+  z-index: 2;
 }
 </style>
