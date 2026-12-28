@@ -1756,3 +1756,5 @@ main.memories { padding-bottom: 140px !important; }
 
 .scene.place-sea { background-image: url("./art/scene-sea.jpg") !important; background-size: cover !important; }
 .scene.place-snow { background-image: url("./art/scene-snow.jpg") !important; background-size: cover !important; }
+nav .nav-chat{position:relative;font-size:22px;line-height:1}
+nav .red-dot{position:absolute;top:-6px;right:-12px;background:#fa5151;color:#fff;font-size:10px;font-style:normal;border-radius:999px;padding:1px 5px}

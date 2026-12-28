@@ -9,6 +9,7 @@ import Play from "./Play.vue";
 import CharacterPreview from "./CharacterPreview.vue";
 import PhotoWall from "./PhotoWall.vue";
 import WishList from "./WishList.vue";
+import Chat from "./Chat.vue";
 const companions = ref<InstanceType<typeof Companions>>();
 const calBgs = ["spring", "summer", "autumn", "winter"];
 const seasonOf = () => calBgs[Math.floor(((new Date().getMonth() + 1) % 12) / 3)];
@@ -66,6 +67,8 @@ function enterRoom(id = 0) {
 }
 const s = computed(() => home.state!);
 const page = ref(0),
+  chatOpen = ref(false),
+  chatUnread = ref(0),
   panel = ref(""),
   selected = ref(""),
   filter = ref("日历"),
@@ -587,6 +590,8 @@ function refresh() {
   if (!document.hidden && home.state && !home.busy) home.sync();
 }
 onMounted(async () => {
+  const pollChat = async () => { if (chatOpen.value) return; const after = Number(localStorage.getItem("chat-read") || 0); const r = await fetch(`/api/chat?after=${after}`, { credentials: "include" }).catch(() => null); if (r?.ok) { const list = await r.json(); chatUnread.value = list.filter((m: any) => m.uid !== s.value?.me).length; } };
+  pollChat(); setInterval(pollChat, 5000);
   token.value = new URLSearchParams(location.hash.slice(1)).get("invite") || "";
   if (token.value) history.replaceState(null, "", "/");
   await home.sync();
@@ -970,9 +975,12 @@ onUnmounted(() => {
           <p class="world-hint">点一点我们，陪你待一会儿</p>
         </div>
       </Transition>
-      <Teleport to="body"><nav v-if="!panel && !inside && !immersive && !companions?.page">
+      <Chat v-if="chatOpen" @exit="chatOpen = false" />
+      <Teleport to="body"><nav v-if="!panel && !inside && !immersive && !companions?.page && !chatOpen">
         <button :class="{ active: !page }" @click="go(0)">
           <img class="nav-icon" src="./art/crayon/home.png" alt="" />今天</button
+        ><button @click="chatOpen = true; chatUnread = 0">
+          <span class="nav-chat">💬<i v-if="chatUnread" class="red-dot">{{ chatUnread }}</i></span>聊天</button
         ><button :class="{ active: page }" @click="go(1)">
           <img class="nav-icon" src="./art/crayon/review.png" alt="" />回忆
         </button>

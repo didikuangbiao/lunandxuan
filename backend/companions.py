@@ -359,6 +359,43 @@ def register(app, auth, now, zone, clean_photo):
             404,
         )
 
+
+    @app.get("/api/chat")
+    def chat_list(after: int = 0, user=auth):
+        db, u = user
+        rows = db.execute(
+            "SELECT id,uid,kind,body,created FROM chat_messages WHERE id>? ORDER BY id LIMIT 200",
+            (after,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    @app.post("/api/chat")
+    def chat_send(kind: str = Form("text"), body: str = Form("", max_length=2000),
+                  file: UploadFile | None = None, user=auth):
+        db, u = user
+        require(kind in ("text", "image", "voice", "sticker"), "消息类型不支持")
+        t = now(); mime = media = None
+        if file:
+            mime = (file.content_type or "").split(";")[0]
+            if mime.startswith("audio/"):
+                require(0 < (file.size or 0) <= 5 * 1024**2, "录音需在 5 MB 以内")
+                media = file.file.read(); kind = "voice"
+            else:
+                media = clean_photo(file); mime = "image/jpeg"; kind = "image"
+        require(body.strip() or media, "消息不能为空")
+        cur = db.execute(
+            "INSERT INTO chat_messages(uid,kind,body,created,mime,media) VALUES(?,?,?,?,?,?)",
+            (u, kind, body.strip(), t, mime, media))
+        push.enqueue(db, u, "chat", t)
+        return {"id": cur.lastrowid, "uid": u, "kind": kind, "body": body.strip(), "created": t}
+
+    @app.get("/api/chat/{key}/media")
+    def chat_media(key: int, user=auth):
+        db, u = user
+        row = db.execute("SELECT mime,media FROM chat_messages WHERE id=?", (key,)).fetchone()
+        require(row and row["media"], "暂不可用", 404)
+        return Response(row["media"], media_type=row["mime"])
+
     @app.post("/api/keepsakes")
     def save(
         kind: Literal["voice", "gift"] = Form(),
