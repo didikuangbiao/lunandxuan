@@ -217,15 +217,10 @@ function onTap(id: number) {
         <i class="ground-shadow"></i>
         
         <Character
-          :character="characterFor(id, home.state?.users.find((u) => u.id === id)?.animal)"
+          :character="characterFor(id, home.state?.users.find((u) => u.id === id)?.animal, home.state?.users.find((u) => u.id === id)?.outfit)"
           :pose="poseFor(id)"
           :flip="id === 2"
-        />
-        <img
-          v-if="outfitFor(id)"
-          class="outfit"
-          :src="outfitFor(id)"
-          alt=""
+          :outfit="outfitFor(id)"
         />
       </span>
       <span class="tag"
@@ -810,9 +805,9 @@ function onTap(id: number) {
 <style scoped>
 .outfit {
   position: absolute;
-  width: 62%;
-  left: 19%;
-  top: -16%;
+  width: 34%;
+  left: 33%;
+  bottom: 52%;
   z-index: 3;
   pointer-events: none;
   filter: drop-shadow(0 3px 4px #6b3a1e33);

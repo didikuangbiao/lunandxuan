@@ -161,9 +161,16 @@ export const characters: Record<string, CharacterDef> = {
 export const characterFor = (
   uid: number,
   animal?: string | null,
-): CharacterDef =>
-  (animal && characters[animal]) ||
-  (uid === 1 ? characters.bear : characters.bunny);
+  outfit?: string | null,
+): CharacterDef => {
+  const base =
+    (animal && characters[animal]) ||
+    (uid === 1 ? characters.bear : characters.bunny);
+  const skinName = outfit?.replace("hat-", "");
+  const skin = skinName && skins[`${base.id}-${skinName}`];
+  if (!skin) return base;
+  return { ...base, poses: { ...base.poses, ...skin } as CharacterDef["poses"] };
+};
 
 // 姿势图皮肤（绘本水彩风）：art/characters/<角色>-<姿势>.png 自动装配。
 // 新角色只需放一套同名姿势图并在上面加一条配置。
@@ -178,4 +185,10 @@ for (const def of Object.values(characters)) {
     if (m && m[1] === def.id) poses[m[2] as Pose] = url;
   }
   if (Object.keys(poses).length) def.poses = poses;
+}
+
+export const skins: Record<string, Partial<Record<string, string>>> = {};
+for (const [path, url] of Object.entries(spriteFiles)) {
+  const m = path.match(/\/([a-z]+)-([a-z]+)-([a-z]+)\.png$/);
+  if (m) (skins[`${m[1]}-${m[2]}`] ||= {})[m[3]] = url;
 }
