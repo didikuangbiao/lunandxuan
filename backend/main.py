@@ -16,6 +16,7 @@ from typing import Literal
 
 import accounts
 import companions
+import idempotent
 import migrate
 import push
 import studio
@@ -324,6 +325,115 @@ def state(user=AUTH):
     return snapshot(*user)
 
 
+@app.get("/api/history")
+def history(kind: str, cursor: str = "", limit: int = 50,
+            day: str = "", month_day: str = "", user=AUTH):
+    """Cursor paging over older records; snapshot only carries the first page.
+
+    Days are Beijing dates as stored. Visibility rules match snapshot:
+    blind answers stay hidden until done, timed letters/keepsakes stay
+    hidden from the recipient until due.
+    """
+    db, u = user
+    stamp = now()
+    limit = max(1, min(limit, 100))
+
+    def rows(sql, *args):
+        return [dict(r) for r in db.execute(sql, args)]
+
+    def page(items, key):
+        nxt = key(items[limit - 1]) if len(items) > limit else None
+        return {"items": items[:limit], "next_cursor": nxt}
+
+    if kind in ("diaries", "moods"):
+        cols = "uid,day,body,photo" if kind == "diaries" else "*"
+        where, args = [], []
+        if day:
+            check(len(day) == 10, "日期无效")
+            where.append("day=?")
+            args.append(day)
+        if month_day:
+            check(len(month_day) == 5, "日期无效")
+            where.append("substr(day,6,5)=?")
+            args.append(month_day)
+        if cursor:
+            c_day, _, c_uid = cursor.partition("|")
+            where.append("(day<? OR (day=? AND uid>?))")
+            args += [c_day, c_day, int(c_uid or 0)]
+        sql = f"SELECT {cols} FROM {kind}"
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        items = rows(sql + " ORDER BY day DESC, uid LIMIT ?", *args, limit + 1)
+        return page(items, lambda r: f"{r['day']}|{r['uid']}")
+    if kind == "questions":
+        where, args = "", []
+        if cursor:
+            where, args = "WHERE id<?", [int(cursor)]
+        items = rows(
+            f"SELECT * FROM questions {where} ORDER BY id DESC LIMIT ?",
+            *args, limit + 1,
+        )
+        if items:
+            ids = [q["id"] for q in items]
+            marks = ",".join("?" * len(ids))
+            grouped = {}
+            for a in rows(
+                f"""SELECT a.* FROM answers a JOIN questions q ON q.id=a.qid
+                WHERE a.qid IN ({marks}) AND (a.uid=? OR q.status='done')
+                ORDER BY a.uid""",
+                *ids, u,
+            ):
+                grouped.setdefault(a["qid"], []).append(a)
+            for q in items:
+                q.pop("client_id", None)
+                q["answers"] = grouped.get(q["id"], [])
+        return page(items, lambda r: str(r["id"]))
+    if kind == "letters":
+        where = "(uid=? OR due<=?)"
+        args = [u, stamp]
+        if cursor:
+            c_due, _, c_id = cursor.partition("|")
+            where += " AND (due<? OR (due=? AND id<?))"
+            args += [int(c_due), int(c_due), int(c_id or 0)]
+        items = rows(
+            f"SELECT id,uid,body,at,due,seen FROM letters WHERE {where} "
+            "ORDER BY due DESC, id DESC LIMIT ?",
+            *args, limit + 1,
+        )
+        return page(items, lambda r: f"{r['due']}|{r['id']}")
+    if kind in ("keepsakes", "voice", "gifts"):
+        where = "(uid=? OR due<=?)"
+        args = [u, stamp]
+        if kind != "keepsakes":
+            where += " AND kind=?"
+            args.append("voice" if kind == "voice" else "gift")
+        if cursor:
+            where += " AND id<?"
+            args.append(int(cursor))
+        items = rows(
+            "SELECT id,uid,kind,spot,body,at,due,seen,mime,transcript "
+            f"FROM keepsakes WHERE {where} ORDER BY id DESC LIMIT ?",
+            *args, limit + 1,
+        )
+        return page(items, lambda r: str(r["id"]))
+    if kind == "favorites":
+        items = rows(
+            "SELECT item FROM favorites WHERE uid=? AND item>? ORDER BY item LIMIT ?",
+            u, cursor, limit + 1,
+        )
+        return page(items, lambda r: r["item"])
+    if kind == "flowers":
+        where, args = "", []
+        if cursor:
+            where, args = "WHERE id<?", [int(cursor)]
+        items = rows(
+            f"SELECT * FROM flowers {where} ORDER BY id DESC LIMIT ?",
+            *args, limit + 1,
+        )
+        return page(items, lambda r: str(r["id"]))
+    raise HTTPException(400, "不支持的历史类型")
+
+
 class Dates(BaseModel):
     start: date | None = None
     meet: date | None = None
@@ -491,6 +601,7 @@ class Text(BaseModel):
 
 class Question(Text):
     blind: bool = False
+    request_id: str | None = None
 
 
 @app.get("/api/random")
@@ -509,17 +620,17 @@ def draw(category: str = "", exclude: str = "", user=AUTH):
 @app.post("/api/questions")
 def ask(data: Question, user=AUTH):
     db, u = user
-    db.execute(
-        "INSERT INTO questions(uid,day,body,blind) VALUES(?,?,?,?)",
-        (u, today(), data.body, data.blind),
+    rid = idempotent.request_id(data.request_id)
+    old = idempotent.existing(db, "questions", u, rid)
+    if old:
+        check(old["body"] == data.body, "这个问题已保存", 409)
+        return {"id": old["id"], "duplicate": True}
+    cur = db.execute(
+        "INSERT INTO questions(uid,day,body,blind,client_id) VALUES(?,?,?,?,?)",
+        (u, today(), data.body, data.blind, rid),
     )
-    push.enqueue(
-        db,
-        u,
-        "question",
-        now(),
-        "q" + str(db.execute("SELECT last_insert_rowid()").fetchone()[0]),
-    )
+    push.enqueue(db, u, "question", now(), "q" + str(cur.lastrowid))
+    return {"id": cur.lastrowid, "duplicate": False}
 
 
 @app.put("/api/questions/{key}")
@@ -544,6 +655,7 @@ def answer(key: int, data: Text | None = None, user=AUTH):
 class Letter(BaseModel):
     body: str = Field(max_length=3000, pattern=r"\S")
     due: int
+    request_id: str | None = None
 
 
 @app.post("/api/letters")
@@ -551,10 +663,17 @@ def seal(data: Letter, user=AUTH):
     db, u = user
     stamp = now()
     check(stamp < data.due < 253402271999, "请选择未来的送达时间")
-    db.execute(
-        "INSERT INTO letters(uid,body,at,due) VALUES(?,?,?,?)",
-        (u, data.body, stamp, data.due),
+    rid = idempotent.request_id(data.request_id)
+    old = idempotent.existing(db, "letters", u, rid)
+    if old:
+        check(old["body"] == data.body and old["due"] == data.due,
+              "这封信已保存", 409)
+        return {"id": old["id"], "duplicate": True}
+    cur = db.execute(
+        "INSERT INTO letters(uid,body,at,due,client_id) VALUES(?,?,?,?,?)",
+        (u, data.body, stamp, data.due, rid),
     )
+    return {"id": cur.lastrowid, "duplicate": False}
 
 
 @app.delete("/api/letters/{key}")
@@ -580,39 +699,35 @@ def read(key: int, user=AUTH):
     )
 
 
-@app.post("/api/hug")
-def hug(user=AUTH):
-    db, u = user
-    if push.throttled(u, "hug"):
-        return
-    db.execute("INSERT INTO interactions(uid,status) VALUES(?,'hug')", (u,))
-    push.enqueue(
-        db,
-        u,
-        "hug",
-        now(),
-        "e" + str(db.execute("SELECT last_insert_rowid()").fetchone()[0]),
+def record_interaction(db, u, kind, request_id):
+    rid = idempotent.request_id(request_id)
+    old = idempotent.existing(db, "interactions", u, rid)
+    if old:
+        check(old["status"] == kind, "这个互动已记录", 409)
+        return {"id": old["id"], "duplicate": True}
+    cur = db.execute(
+        "INSERT INTO interactions(uid,status,client_id) VALUES(?,?,?)", (u, kind, rid)
     )
+    push.enqueue_throttled(db, u, kind, now(), "e" + str(cur.lastrowid))
+    return {"id": cur.lastrowid, "duplicate": False}
+
+
+@app.post("/api/hug")
+def hug(data: dict | None = None, user=AUTH):
+    db, u = user
+    return record_interaction(db, u, "hug", (data or {}).get("request_id"))
 
 
 class Interact(BaseModel):
     kind: str
+    request_id: str | None = None
 
 
 @app.post("/api/interact")
 def interact(data: Interact, user=AUTH):
     check(data.kind in ("pat", "kiss"), "没有这个互动")
     db, u = user
-    if push.throttled(u, data.kind):
-        return
-    db.execute("INSERT INTO interactions(uid,status) VALUES(?,?)", (u, data.kind))
-    push.enqueue(
-        db,
-        u,
-        data.kind,
-        now(),
-        "e" + str(db.execute("SELECT last_insert_rowid()").fetchone()[0]),
-    )
+    return record_interaction(db, u, data.kind, data.request_id)
 
 
 @app.post("/api/cards")

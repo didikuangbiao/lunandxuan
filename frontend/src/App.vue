@@ -270,6 +270,7 @@ function choose(d: string) {
   selected.value = d;
   month.value = d.slice(0, 7);
   filter.value = "日历";
+  home.loadDay(d);
 }
 let touchX = 0, touchY = 0, swiping = false;
 const dragX = ref(0);
@@ -944,6 +945,7 @@ onUnmounted(() => {
             </div>
           </button>
         </div>
+        <button class="link" @click="home.loadEarlier()">加载更早的记录</button>
         <div v-if="!visible.length" class="empty">
           <img src="./art/empty-book.jpg" alt="" /><b>{{ emptyText[filter] }}</b>
         </div>

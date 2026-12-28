@@ -19,6 +19,13 @@ def initialize(db):
         if has_push:
             for table in ("push_subscriptions", "push_jobs"):
                 db.execute(f"ALTER TABLE {table} RENAME TO previous_{table}")
+    # Add idempotency columns to pre-existing tables before schema.sql
+    # creates their unique indexes (fresh tables get them from schema.sql).
+    for table in ("capsules", "rps", "interactions", "letters", "questions",
+                  "keepsakes", "wish_list"):
+        cols = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
+        if cols and "client_id" not in cols:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN client_id TEXT")
     # executescript implicitly commits an existing transaction.
     import sqlite3
 
