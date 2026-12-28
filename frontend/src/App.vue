@@ -965,7 +965,7 @@ onUnmounted(() => {
           <p class="world-hint">点一点我们，陪你待一会儿</p>
         </div>
       </Transition>
-      <Teleport to="body"><nav v-if="!panel && !inside && !immersive">
+      <Teleport to="body"><nav v-if="!panel && !inside && !immersive && !companions?.page">
         <button :class="{ active: !page }" @click="go(0)">
           <img class="nav-icon" src="./art/crayon/home.png" alt="" />今天</button
         ><button :class="{ active: page }" @click="go(1)">

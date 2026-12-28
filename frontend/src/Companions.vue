@@ -118,15 +118,15 @@ watch(
   () => (page.value = ""),
 );
 onUnmounted(() => clearTimeout(delay));
-defineExpose({ open });
+defineExpose({ open, page });
 </script>
 <template>
   <Teleport to="#presence" v-if="!inside && !memory">
-    <button class="status" aria-label="异地陪伴" @click="open('异地陪伴')">
+    <span class="status">
       <span :class="{ online: live?.online }">●</span>
       {{ s.users[2 - s.me].name }}{{ live?.online ? "在线" : " · 陪伴"
-      }}{{ live?.pulse ? " ♥" : live?.invited ? " ✧" : morning ? " ☀" : " ›" }}
-    </button>
+      }}{{ live?.pulse ? " ♥" : live?.invited ? " ✧" : morning ? " ☀" : "" }}
+    </span>
   </Teleport>
   <div v-if="memory && !inside" class="companions">
     <button @click="open('声音日记')">声音日记</button
