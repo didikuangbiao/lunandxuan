@@ -1,6 +1,12 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
-import { mergeList, noteDeletions } from "./storeMerge";
+import {
+  SnapshotCache,
+  recordId,
+  type Deletion,
+  type PageMeta,
+  type RecordKind,
+} from "./storeMerge";
 import {
   SubmissionIds,
   fingerprintFormData,
@@ -45,6 +51,11 @@ export type State = {
   favorites: string[];
   wishList: { id: number; uid: number; body: string; done: number; at: number }[];
   categories: string[];
+  // Snapshot completeness / paging boundary per kind, plus deletion
+  // info recorded server-side (see storeMerge). Optional so an older
+  // server response still merges with inferred meta.
+  pages?: Partial<Record<RecordKind, PageMeta>>;
+  deletions?: Deletion[];
 };
 export async function api(path: string, method = "GET", body?: unknown) {
   const multipart = body instanceof FormData;
@@ -78,8 +89,7 @@ export const useHome = defineStore("home", () => {
     notice = ref("");
   let revision = 0,
     timer = 0;
-  const cursors: Record<string, string | null> = {};
-  const tombstones = new Set<string>();
+  const cache = new SnapshotCache();
   const submissions = new SubmissionIds();
   function toast(message: string) {
     notice.value = message;
@@ -92,29 +102,23 @@ export const useHome = defineStore("home", () => {
       const data = await api("state");
       if (id === revision) {
         const before = state.value;
-        if (before && before.me === data.me) {
-          // Retain loaded history; snapshot wins for contained records.
-          const pad = (n: number) => String(n).padStart(12, "0");
-          const keep = <T,>(fresh: T[], loaded: T[], key: (x: T) => string) => {
-            const floor = fresh.length ? fresh.map(key).sort()[0] : null;
-            noteDeletions(loaded, fresh, key, floor, tombstones);
-            return mergeList(fresh, loaded, key, tombstones);
-          };
-          data.diaries = keep(data.diaries, before.diaries, (d: any) => d.day + "|" + d.uid);
-          data.moods = keep(data.moods, before.moods, (d: any) => d.day + "|" + d.uid);
-          data.questions = keep(data.questions, before.questions, (q: any) => pad(q.id));
-          data.letters = keep(data.letters, before.letters, (l: any) => pad(l.due) + "|" + pad(l.id));
-          if (data.life && before.life)
-            data.life.keepsakes = keep(data.life.keepsakes, before.life.keepsakes, (k: any) => pad(k.id));
-        } else {
-          // Account switch / logout: isolate caches and cursors.
-          for (const k of Object.keys(cursors)) delete cursors[k];
-          tombstones.clear(); submissions.clear();
-        }
+        // Same account: retain loaded earlier pages, drop records
+        // the snapshot completeness / boundary / deletion info show
+        // as deleted. Account switch: merge against nothing so no
+        // cache, cursor or pending submission leaks across accounts.
+        const same = cache.beginSync(data.me, data.deletions) && !!before;
+        if (!same) submissions.clear();
+        const loaded = <T,>(list: T[] | undefined) => (same ? list : []);
+        data.diaries = cache.merge("diaries", data.diaries, loaded(before?.diaries), data.pages?.diaries);
+        data.moods = cache.merge("moods", data.moods, loaded(before?.moods), data.pages?.moods);
+        data.questions = cache.merge("questions", data.questions, loaded(before?.questions), data.pages?.questions);
+        data.letters = cache.merge("letters", data.letters, loaded(before?.letters), data.pages?.letters);
+        if (data.life)
+          data.life.keepsakes = cache.merge("keepsakes", data.life.keepsakes, loaded(before?.life?.keepsakes), data.life.keepsakes_page);
         state.value = data;
         error.value = "";
         if (
-          before &&
+          same && before &&
           data.alerts?.some(
             (a: { id: number; kind: string }) =>
               a.kind === "hug_seen" &&
@@ -126,7 +130,7 @@ export const useHome = defineStore("home", () => {
           );
           toast((other?.name || "对方") + "收下你的抱抱啦");
         }
-        const fresh = before
+        const fresh = same && before
           ? data.alerts?.find(
               (a: { id: number; kind: string }) =>
                 ["pat", "kiss"].includes(a.kind) &&
@@ -145,11 +149,33 @@ export const useHome = defineStore("home", () => {
       }
     } catch (e: any) {
       if (id !== revision) return;
-      if (e.status === 401) state.value = undefined;
+      if (e.status === 401) {
+        state.value = undefined;
+        cache.reset();
+        submissions.clear();
+      }
       else error.value = "暂时无法同步，请检查网络后重试";
     } finally {
       ready.value = true;
     }
+  }
+  // A deletion made on this device: drop the record from the loaded
+  // cache immediately (even if the following sync fails) and remember
+  // it so an in-flight earlier page cannot resurrect it. The next
+  // sync confirms it via server deletion info.
+  function noteActiveDelete(path: string) {
+    const s = state.value;
+    if (!s) return;
+    const drop = <T,>(kind: RecordKind, list: T[], id: string) => {
+      cache.noteActiveDelete(kind, id);
+      return list.filter((x) => recordId[kind](x) !== id);
+    };
+    let match = path.match(/^diaries\/(\d{4}-\d{2}-\d{2})$/);
+    if (match) s.diaries = drop("diaries", s.diaries, match[1] + "|" + s.me);
+    else if ((match = path.match(/^letters\/(\d+)$/)))
+      s.letters = drop("letters", s.letters, match[1]);
+    else if ((match = path.match(/^keepsakes\/(\d+)$/)) && s.life)
+      s.life.keepsakes = drop("keepsakes", s.life.keepsakes, match[1]);
   }
   async function send(path: string, body?: unknown, method = "POST") {
     if (busy.value) { toast("稍等一下"); return false; }
@@ -203,6 +229,7 @@ export const useHome = defineStore("home", () => {
       }
       await api(path, method, body);
       if (fingerprint) submissions.confirm(fingerprint, requestId);
+      if (method === "DELETE") noteActiveDelete(path);
       await sync();
       return true;
     } catch (e: any) {
@@ -214,51 +241,45 @@ export const useHome = defineStore("home", () => {
       busy.value = false;
     }
   }
-  async function historyPage(kind: string, extra = "") {
-    if (cursors[kind] === null) return [];
-    const cursor = cursors[kind] ? "&cursor=" + encodeURIComponent(cursors[kind]!) : "";
-    const data = await api(`history?kind=${kind}&limit=100${cursor}${extra}`);
-    cursors[kind] = data.next_cursor;
+  async function historyPage(kind: RecordKind, me: number) {
+    const cursor = cache.cursor(kind);
+    if (cursor === null) return []; // complete snapshot / exhausted
+    const query = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
+    const data = await api(`history?kind=${kind}&limit=100${query}`);
+    if (state.value?.me !== me) return []; // account switched mid-fetch
+    cache.setCursor(kind, data.next_cursor);
     return data.items as any[];
   }
-  function merge<T>(list: T[], items: T[], key: (x: T) => string) {
-    const seen = new Set(list.map(key));
-    for (const item of items) if (!seen.has(key(item))) list.push(item);
-  }
   // Pull one older page of each long-lived record type into state.
+  // Cursors start at the snapshot boundary from the page meta and
+  // only move as earlier pages load; deletions never move them, so
+  // already-loaded earlier pages are unaffected by a delete. Pages
+  // are applied to the current state, so a sync landing mid-fetch
+  // (including a deletion) is respected instead of overwritten.
   async function loadEarlier() {
     const s = state.value;
     if (!s) return 0;
-    // Seed cursors from the oldest record snapshot already delivered.
-    if (cursors.diaries === undefined && s.diaries.length) {
-      const d = s.diaries[s.diaries.length - 1];
-      cursors.diaries = d.day + "|" + d.uid;
-    }
-    if (cursors.moods === undefined && s.moods.length) {
-      const m = s.moods[s.moods.length - 1];
-      cursors.moods = m.day + "|" + m.uid;
-    }
-    if (cursors.questions === undefined && s.questions.length)
-      cursors.questions = String(s.questions[s.questions.length - 1].id);
-    if (cursors.letters === undefined && s.letters.length) {
-      const l = s.letters[s.letters.length - 1];
-      cursors.letters = l.due + "|" + l.id;
-    }
-    if (cursors.keepsakes === undefined && s.life.keepsakes.length)
-      cursors.keepsakes = String(s.life.keepsakes[s.life.keepsakes.length - 1].id);
+    const kinds: RecordKind[] = ["diaries", "moods", "questions", "letters", "keepsakes"];
+    const pages = new Map<RecordKind, any[]>();
+    for (const kind of kinds) pages.set(kind, await historyPage(kind, s.me));
+    const target = state.value;
+    if (!target || target.me !== s.me) return 0;
     let added = 0;
-    const before = [s.diaries.length, s.moods.length, s.questions.length, s.letters.length, s.life.keepsakes.length];
-    merge(s.diaries, await historyPage("diaries"), (d) => d.day + "|" + d.uid);
-    merge(s.moods, await historyPage("moods"), (m) => m.day + "|" + m.uid);
-    merge(s.questions, await historyPage("questions"), (q) => "q" + q.id);
-    merge(s.letters, await historyPage("letters"), (l) => "l" + l.id);
-    merge(s.life.keepsakes, await historyPage("keepsakes"), (k: any) => "k" + k.id);
-    s.diaries.sort((a, b) => b.day.localeCompare(a.day));
-    s.moods.sort((a, b) => b.day.localeCompare(a.day));
-    s.questions.sort((a, b) => b.id - a.id);
-    s.letters.sort((a, b) => b.due - a.due);
-    const after = [s.diaries.length, s.moods.length, s.questions.length, s.letters.length, s.life.keepsakes.length];
-    added = after.reduce((n, v, i) => n + v - before[i], 0);
+    const pull = <T,>(kind: RecordKind, list: T[]) => {
+      const page = cache.mergeEarlier(kind, list, pages.get(kind)!);
+      added += page.added;
+      return page.items;
+    };
+    target.diaries = pull("diaries", target.diaries);
+    target.moods = pull("moods", target.moods);
+    target.questions = pull("questions", target.questions);
+    target.letters = pull("letters", target.letters);
+    if (target.life) target.life.keepsakes = pull("keepsakes", target.life.keepsakes);
+    target.diaries.sort((a, b) => b.day.localeCompare(a.day));
+    target.moods.sort((a, b) => b.day.localeCompare(a.day));
+    target.questions.sort((a, b) => b.id - a.id);
+    target.letters.sort((a, b) => b.due - a.due || b.id - a.id);
+    if (target.life) target.life.keepsakes.sort((a, b) => b.id - a.id);
     if (!added) toast("已经是最早的记录啦");
     return added;
   }
@@ -270,8 +291,10 @@ export const useHome = defineStore("home", () => {
       api(`history?kind=diaries&day=${day}`),
       api(`history?kind=moods&day=${day}`),
     ]).catch(() => [null, null]);
-    if (diaries) merge(s.diaries, diaries.items, (d) => d.day + "|" + d.uid);
-    if (moods) merge(s.moods, moods.items, (m) => m.day + "|" + m.uid);
+    const target = state.value;
+    if (!target || target.me !== s.me) return; // account switched mid-fetch
+    if (diaries) target.diaries = cache.mergeEarlier("diaries", target.diaries, diaries.items).items;
+    if (moods) target.moods = cache.mergeEarlier("moods", target.moods, moods.items).items;
   }
   return { state, ready, busy, notice, error, sync, toast, send, loadEarlier, loadDay };
 });

@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS letters(id INTEGER PRIMARY KEY AUTOINCREMENT,uid INTE
 CREATE TABLE IF NOT EXISTS interactions(id INTEGER PRIMARY KEY AUTOINCREMENT,uid INTEGER,body TEXT,status TEXT,until INTEGER DEFAULT 0,reply TEXT DEFAULT '',seen INTEGER DEFAULT 0,client_id TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS single_card ON interactions(status) WHERE status='pending';
 CREATE TABLE IF NOT EXISTS favorites(uid INTEGER,item TEXT,PRIMARY KEY(uid,item));
+-- Deletion info for client caches: a record deleted on one device must
+-- disappear from the other's loaded history even when it sits older
+-- than the snapshot window. kind is the record kind, item_key its
+-- identity within the kind (diaries/moods "day|uid", else the id).
+CREATE TABLE IF NOT EXISTS deletions(kind TEXT NOT NULL,item_key TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(kind,item_key));
 
 CREATE TABLE IF NOT EXISTS push_subscriptions(
   device INTEGER PRIMARY KEY,uid INTEGER NOT NULL, endpoint TEXT UNIQUE NOT NULL, subscription TEXT NOT NULL

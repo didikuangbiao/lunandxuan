@@ -189,12 +189,34 @@ def snapshot(db, u, dt):
             stamp,
         ),
         rps=rps_rows(db, u),
-        keepsakes=rows(
-            "SELECT id,uid,kind,spot,body,at,due,seen,mime,transcript FROM keepsakes WHERE uid=? OR due<=? ORDER BY id DESC LIMIT 300",
-            u,
-            stamp,
-        ),
+        **keepsakes_page(rows, u, stamp),
     )
+
+
+def keepsakes_page(rows, u, stamp):
+    """First snapshot page plus its completeness/boundary meta.
+
+    Fetching one extra row distinguishes a complete snapshot from a
+    full window; floor/cursor name the oldest record in the window
+    so the client can page older records and tell deletions inside
+    the window apart from loaded history below it.
+    """
+    items = rows(
+        "SELECT id,uid,kind,spot,body,at,due,seen,mime,transcript FROM keepsakes WHERE uid=? OR due<=? ORDER BY id DESC LIMIT 301",
+        u,
+        stamp,
+    )
+    complete = len(items) <= 300
+    items = items[:300]
+    oldest = items[-1]["id"] if items else None
+    return {
+        "keepsakes": items,
+        "keepsakes_page": {
+            "complete": complete,
+            "floor": f"{oldest:012d}" if oldest is not None else None,
+            "cursor": None if complete else str(oldest),
+        },
+    }
 
 
 def register(app, auth, now, zone, clean_photo):
@@ -639,5 +661,9 @@ def register(app, auth, now, zone, clean_photo):
             db.execute("DELETE FROM keepsakes WHERE id=? AND uid=?", (key, u)).rowcount,
             "只可删除自己的内容",
             403,
+        )
+        db.execute(
+            "INSERT OR REPLACE INTO deletions VALUES('keepsakes',?,?)",
+            (str(key), now()),
         )
         db.execute("DELETE FROM favorites WHERE item=?", ("v" + str(key),))

@@ -1,5 +1,6 @@
 import { ref, onMounted, onBeforeUnmount, watch, computed } from "vue";
 import { api, useHome } from "./store";
+import type { PageMeta } from "./storeMerge";
 export type Point = [number, number];
 export type Keepsake = {
   id: number;
@@ -41,6 +42,7 @@ export type Life = {
   decorations: Decor[];
   care: { id: number; uid: number; action: string; at: number }[];
   keepsakes: Keepsake[];
+  keepsakes_page?: PageMeta;
   capsules: { id: number; uid: number; body: string; at: number; due: number; opened: number }[];
   rps: { id: number; uid: number; choice: number | null; at: number; round?: number }[];
 };

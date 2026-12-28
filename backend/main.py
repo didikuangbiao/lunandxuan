@@ -277,7 +277,45 @@ def snapshot(db, u):
     def rows(sql, *args):
         return [dict(r) for r in db.execute(sql, args)]
 
-    questions = rows("SELECT * FROM questions ORDER BY id DESC LIMIT 300")
+    def page(items, floor, cursor):
+        """Trim a 301-row fetch to the snapshot page + boundary meta.
+
+        complete: every visible record is in the snapshot. floor:
+        ordering key of the oldest record in the window. cursor:
+        history paging cursor for older records, None when complete.
+        """
+        complete = len(items) <= 300
+        items = items[:300]
+        oldest = items[-1] if items else None
+        return items, {
+            "complete": complete,
+            "floor": floor(oldest) if oldest else None,
+            "cursor": None if complete or not oldest else cursor(oldest),
+        }
+
+    questions, questions_page = page(
+        rows("SELECT * FROM questions ORDER BY id DESC LIMIT 301"),
+        lambda q: f"{q['id']:012d}",
+        lambda q: str(q["id"]),
+    )
+    diaries, diaries_page = page(
+        rows("SELECT uid,day,body,photo FROM diaries ORDER BY day DESC, uid LIMIT 301"),
+        lambda d: f"{d['day']}|{99 - d['uid']:02d}",
+        lambda d: f"{d['day']}|{d['uid']}",
+    )
+    moods, moods_page = page(
+        rows("SELECT * FROM moods ORDER BY day DESC, uid LIMIT 301"),
+        lambda m: f"{m['day']}|{99 - m['uid']:02d}",
+        lambda m: f"{m['day']}|{m['uid']}",
+    )
+    letters, letters_page = page(
+        rows(
+            "SELECT * FROM letters WHERE uid=? OR due<=? ORDER BY due DESC, id DESC LIMIT 301",
+            u, stamp,
+        ),
+        lambda l: f"{l['due']:012d}|{l['id']:012d}",
+        lambda l: f"{l['due']}|{l['id']}",
+    )
     answers = rows(
         """SELECT a.* FROM answers a JOIN questions q ON q.id=a.qid
         WHERE q.id IN (SELECT id FROM questions ORDER BY id DESC LIMIT 300)
@@ -298,11 +336,18 @@ def snapshot(db, u):
         "alerts": rows(
             "SELECT id,kind,at FROM alerts WHERE uid=? ORDER BY id DESC LIMIT 100", u
         ),
-        "diaries": rows("SELECT uid,day,body,photo FROM diaries ORDER BY day DESC LIMIT 300"),
-        "moods": rows("SELECT * FROM moods ORDER BY day DESC LIMIT 300"),
+        "diaries": diaries,
+        "moods": moods,
         "questions": questions,
-        "letters": rows(
-            "SELECT * FROM letters WHERE uid=? OR due<=? ORDER BY due DESC LIMIT 300", u, stamp
+        "letters": letters,
+        "pages": {
+            "diaries": diaries_page,
+            "moods": moods_page,
+            "questions": questions_page,
+            "letters": letters_page,
+        },
+        "deletions": rows(
+            "SELECT kind, item_key AS key FROM deletions ORDER BY kind, item_key"
         ),
         "events": rows(
             """SELECT * FROM interactions WHERE status='pending' OR
@@ -558,6 +603,11 @@ def diary(
     db.execute(
         "REPLACE INTO diaries VALUES(?,?,?,?,?)", (u, day, body.strip(), key, image)
     )
+    # A recreated diary is alive again; drop any earlier deletion info.
+    db.execute(
+        "DELETE FROM deletions WHERE kind='diaries' AND item_key=?",
+        (f"{day}|{u}",),
+    )
     if old and old[0] and old[0] != key:
         clear_frame(db, "photo:" + old[0])
     push.enqueue(db, u, "diary", now())
@@ -575,7 +625,13 @@ def erase(day: date, user=AUTH):
     ).fetchone()
     if old and old[0]:
         clear_frame(db, "photo:" + old[0])
-    db.execute("DELETE FROM diaries WHERE uid=? AND day=?", (u, day))
+    if db.execute(
+        "DELETE FROM diaries WHERE uid=? AND day=?", (u, day)
+    ).rowcount:
+        db.execute(
+            "INSERT OR REPLACE INTO deletions VALUES('diaries',?,?)",
+            (f"{day}|{u}", now()),
+        )
     if not db.execute("SELECT 1 FROM diaries WHERE day=?", (day,)).fetchone():
         clear_frame(db, "day:" + str(day))
         db.execute("DELETE FROM favorites WHERE item=?", ("d" + str(day),))
@@ -685,6 +741,10 @@ def recall(key: int, user=AUTH):
         ).rowcount,
         "无法撤回",
         409,
+    )
+    db.execute(
+        "INSERT OR REPLACE INTO deletions VALUES('letters',?,?)",
+        (str(key), now()),
     )
 
 
