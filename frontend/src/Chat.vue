@@ -26,7 +26,7 @@ function scroll() { nextTick(() => box.value && (box.value.scrollTop = box.value
 async function send(kind = "text", body = text.value, file?: File) {
   const fd = new FormData(); fd.append("kind", kind); fd.append("body", body);
   if (file) fd.append("file", file);
-  const r = await fetch("/api/chat", { method: "POST", credentials: "include", body: fd });
+  const r = await fetch("/api/chat", { method: "POST", credentials: "include", headers: { "X-Home": "1" }, body: fd });
   if (r.ok) { text.value = ""; showEmoji.value = showPlus.value = false; await load(); }
 }
 function onFile(e: Event) { const f = (e.target as HTMLInputElement).files?.[0]; if (f) send("image", "", f); }
