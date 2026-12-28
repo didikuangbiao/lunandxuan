@@ -44,6 +44,12 @@ export class ChatSync {
   }
   // Only messages actually on screen (contiguous from syncCursor down
   // is guaranteed by polling) may be marked read.
+  // Cap a DOM-visible id by the contiguous sync position: an own
+  // sent message rendered past an unsynced peer message must not
+  // mark that peer message read.
+  readCap(visibleId: number): number {
+    return Math.min(visibleId, this.syncCursor);
+  }
   visibleReadId(atBottom: boolean, hidden: boolean): number {
     if (hidden || !atBottom) return this.readUpTo;
     this.readUpTo = Math.max(this.readUpTo, this.syncCursor);

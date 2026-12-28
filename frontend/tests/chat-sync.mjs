@@ -33,3 +33,12 @@ test("incremental has_more=false does not kill history paging; 203 full paging",
   assert.equal(s.msgs[0].id, 1);
   assert.equal(new Set(s.msgs.map(x=>x.id)).size, 203);
 });
+
+test("readCap: visible own 57 capped at syncCursor 55 until 56 syncs", () => {
+  const s = new ChatSync();
+  s.applyInitial([m(55)], false);
+  s.applySent(m(57, 1));
+  assert.equal(s.readCap(57), 55);
+  s.applyIncremental([m(56), m(57, 1)]);
+  assert.equal(s.readCap(57), 57);
+});

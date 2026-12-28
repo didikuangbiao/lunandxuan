@@ -238,9 +238,39 @@ try {
     .waitFor({ timeout: 6000 });
   await exitChat(a);
 
+  // 6) Own send must not jump over an unsynced peer message: peer 56
+  //    exists server-side, the incremental GET is held, own POST 57
+  //    succeeds and renders. Unread must stay 1 (56 unseen) until the
+  //    held sync lands and both are actually seen, in order, once each.
+  await openChat(a);
+  await waitUnread(a, 0, "gap scenario baseline read");
+  hold = holdChat(a, isIncremental);
+  await hold.install();
+  await send(b, "被越过的56");
+  await hold.waitHeld();
+  await a.locator(".chat footer input").fill("自己的57");
+  await a.locator(".chat footer .send").click();
+  await a.locator(".chat .row").filter({ hasText: "自己的57" }).waitFor();
+  await a.waitForTimeout(900);
+  assert.equal(await unread(a), 1,
+    "own send over unsynced peer message keeps unread 1");
+  assert.equal(
+    await a.locator(".chat .row").filter({ hasText: "被越过的56" }).count(),
+    0, "56 not rendered while sync held");
+  await hold.release();
+  await a.locator(".chat .row").filter({ hasText: "被越过的56" }).waitFor();
+  await waitUnread(a, 0, "seeing 56 and 57 clears unread");
+  const order = await a.locator(".chat .row").evaluateAll((rows) =>
+    rows.map((r) => r.textContent).filter(
+      (t) => t.includes("被越过的56") || t.includes("自己的57")));
+  assert.equal(order.length, 2, "56/57 each exactly once: " + order);
+  assert(order[0].includes("被越过的56") && order[1].includes("自己的57"),
+    "56 before 57: " + order);
+  await exitChat(a);
+
   assert.deepEqual(errors, []);
   console.log(
-    "Chat read: delayed-exit, rapid re-entry, background, history, first-load recovery passed",
+    "Chat read: delayed-exit, rapid re-entry, background, history, first-load recovery, own-send gap passed",
   );
 } finally {
   await browser.close();

@@ -59,7 +59,7 @@ async function markRead() {
   await nextTick();
   await new Promise((r) => requestAnimationFrame(r));
   if (stopped || document.hidden) return;
-  const last = visibleMaxId();
+  const last = syncState.readCap(visibleMaxId());
   if (!last || last <= readSent) return;
   const prev = readSent;
   readSent = last;
