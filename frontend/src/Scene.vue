@@ -26,6 +26,8 @@ const places = [
 ];
 const place = ref(localStorage.getItem("world-place") || "meadow");
 const placeOpen = ref(false);
+let taps = 0; const egg = ref(false);
+function sceneTap() { if (++taps >= 5) { egg.value = true; taps = 0; setTimeout(() => egg.value = false, 4000); } }
 function pickPlace(id: string) {
   place.value = id;
   localStorage.setItem("world-place", id);
@@ -174,7 +176,7 @@ function onTap(id: number) {
 <template>
   <div
     class="scene"
-    @click.self="$emit('enter')"
+    @click.self="sceneTap(); $emit('enter')"
     :class="[{ hug }, 'phase-' + sky.phase, 'wx-' + sky.weather]"
   >
     <div class="sky-tint" aria-hidden="true"></div>
@@ -205,7 +207,7 @@ function onTap(id: number) {
       {{ sky.city ? sky.city + " " : "" }}{{ sky.label
       }}{{ sky.temp !== undefined ? " " + sky.temp + "°" : "" }}
     </button>
-    <div v-if="celebrate" class="petals" aria-hidden="true">
+    <div v-if="celebrate || egg" class="petals" aria-hidden="true">
       <i v-for="n in 14" :key="n" :style="petalStyle(n)"></i>
     </div>
     <div v-if="hug" class="hug-hearts" aria-hidden="true">

@@ -1770,3 +1770,11 @@ button { transition: transform .15s ease, opacity .15s ease; }
 button:active { transform: scale(.96); }
 .scene .actor img { will-change: opacity; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* sunrise sunset glow */
+.scene.phase-dawn::after, .scene.phase-dusk::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2;
+  background: radial-gradient(ellipse at 50% 85%, rgba(255,150,80,.45), rgba(255,120,90,.18) 45%, transparent 70%);
+  animation: glow-pulse 6s ease-in-out infinite alternate;
+}
+@keyframes glow-pulse { from { opacity: .7; } to { opacity: 1; } }
