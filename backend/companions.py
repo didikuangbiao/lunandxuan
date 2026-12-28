@@ -379,35 +379,105 @@ def register(app, auth, now, zone, clean_photo):
         )
 
 
+    def chat_meta(db, u):
+        row = db.execute("SELECT last_read FROM chat_reads WHERE uid=?", (u,)).fetchone()
+        read = row[0] if row else 0
+        unread = db.execute(
+            "SELECT count(*) FROM chat_messages WHERE uid!=? AND id>?", (u, read)
+        ).fetchone()[0]
+        return read, unread
+
     @app.get("/api/chat")
-    def chat_list(after: int = 0, user=auth):
+    def chat_list(after: int = 0, before: int = 0, limit: int = 50, user=auth):
         db, u = user
-        rows = db.execute(
-            "SELECT id,uid,kind,body,created FROM chat_messages WHERE id>? ORDER BY id LIMIT 200",
-            (after,),
-        ).fetchall()
-        return [dict(r) for r in rows]
+        limit = max(1, min(limit, 100))
+        if before:
+            rows = db.execute(
+                "SELECT id,uid,kind,body,created FROM chat_messages WHERE id<? ORDER BY id DESC LIMIT ?",
+                (before, limit + 1),
+            ).fetchall()[::-1]
+            has_more = len(rows) > limit
+            rows = rows[-limit:] if has_more else rows
+        elif after:
+            rows = db.execute(
+                "SELECT id,uid,kind,body,created FROM chat_messages WHERE id>? ORDER BY id LIMIT ?",
+                (after, limit),
+            ).fetchall()
+            has_more = False
+        else:  # first screen: latest page, not the oldest 200
+            rows = db.execute(
+                "SELECT id,uid,kind,body,created FROM chat_messages ORDER BY id DESC LIMIT ?",
+                (limit + 1,),
+            ).fetchall()[::-1]
+            has_more = len(rows) > limit
+            rows = rows[-limit:] if has_more else rows
+        read, unread = chat_meta(db, u)
+        return {"messages": [dict(r) for r in rows], "read": read,
+                "unread": unread, "has_more": has_more}
+
+    @app.put("/api/chat/read")
+    def chat_read(data: dict, user=auth):
+        db, u = user
+        try:
+            wanted = int(data.get("last_read", 0))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "已读位置无效")
+        # Never mark beyond messages that exist; monotonic per identity.
+        top = db.execute("SELECT coalesce(max(id),0) FROM chat_messages").fetchone()[0]
+        wanted = max(0, min(wanted, top))
+        db.execute(
+            "INSERT INTO chat_reads(uid,last_read) VALUES(?,?) "
+            "ON CONFLICT(uid) DO UPDATE SET last_read=max(last_read,excluded.last_read)",
+            (u, wanted),
+        )
+        read, unread = chat_meta(db, u)
+        return {"read": read, "unread": unread}
+
+    AUDIO_SIG = {
+        "audio/webm": lambda b: b.startswith(b"\x1aE\xdf\xa3"),
+        "audio/mp4": lambda b: b[4:8] == b"ftyp",
+        "audio/x-m4a": lambda b: b[4:8] == b"ftyp",
+        "audio/ogg": lambda b: b.startswith(b"OggS"),
+        "audio/mpeg": lambda b: b.startswith(b"ID3") or b[:2] in (b"\xff\xfb", b"\xff\xf3"),
+        "audio/wav": lambda b: b.startswith(b"RIFF"),
+        "audio/x-wav": lambda b: b.startswith(b"RIFF"),
+    }
 
     @app.post("/api/chat")
     def chat_send(kind: str = Form("text"), body: str = Form("", max_length=2000),
+                  request_id: str = Form(""),
                   file: UploadFile | None = None, user=auth):
         db, u = user
         require(kind in ("text", "image", "voice", "sticker"), "消息类型不支持")
+        rid = idempotent.request_id(request_id)
+        old = idempotent.existing(db, "chat_messages", u, rid)
+        if old:
+            return {"id": old["id"], "uid": u, "kind": old["kind"],
+                    "body": old["body"], "created": old["created"], "duplicate": True}
         t = now(); mime = media = None
-        if file:
-            mime = (file.content_type or "").split(";")[0]
-            if mime.startswith("audio/"):
+        body = body.strip()
+        if kind == "sticker":
+            require(not file and body.replace("-", "").isalnum() and len(body) <= 40,
+                    "贴纸无效")
+        elif file:
+            mime = (file.content_type or "").split(";")[0].strip().lower()
+            if kind == "voice" or mime.startswith("audio/"):
+                require(mime in AUDIO_SIG, "录音格式不支持")
                 require(0 < (file.size or 0) <= 5 * 1024**2, "录音需在 5 MB 以内")
-                media = file.file.read(); kind = "voice"
+                media = file.file.read()
+                require(0 < len(media) <= 5 * 1024**2 and AUDIO_SIG[mime](media),
+                        "录音格式不支持")
+                kind = "voice"; body = ""
             else:
-                media = clean_photo(file); mime = "image/jpeg"; kind = "image"
-        require(body.strip() or media, "消息不能为空")
+                require(kind == "image" and mime.startswith("image/"), "图片格式不支持")
+                media = clean_photo(file); mime = "image/jpeg"; body = ""
+        require(body or media, "消息不能为空")
         cur = db.execute(
-            "INSERT INTO chat_messages(uid,kind,body,created,mime,media) VALUES(?,?,?,?,?,?)",
-            (u, kind, body.strip(), t, mime, media))
+            "INSERT INTO chat_messages(uid,kind,body,created,mime,media,client_id) VALUES(?,?,?,?,?,?,?)",
+            (u, kind, body, t, mime, media, rid))
         push.enqueue(db, u, "chat", t)
-        db.commit()
-        return {"id": cur.lastrowid, "uid": u, "kind": kind, "body": body.strip(), "created": t}
+        return {"id": cur.lastrowid, "uid": u, "kind": kind, "body": body,
+                "created": t, "duplicate": False}
 
     @app.get("/api/chat/{key}/media")
     def chat_media(key: int, user=auth):
@@ -434,12 +504,8 @@ def register(app, auth, now, zone, clean_photo):
             if mime.startswith("audio/"):
                 require(0 < (file.size or 0) <= 5 * 1024**2, "录音大小需在 5 MB 以内")
                 media = file.file.read()
-                require(
-                    (mime == "audio/webm" and media.startswith(b"\x1aE\xdf\xa3"))
-                    or (mime == "audio/mp4" and media[4:8] == b"ftyp")
-                    or (mime == "audio/ogg" and media.startswith(b"OggS")),
-                    "录音格式不支持",
-                )
+                require(mime in AUDIO_SIG and AUDIO_SIG[mime](media),
+                        "录音格式不支持")
             else:
                 media = clean_photo(file)
                 mime = "image/jpeg"
@@ -478,6 +544,8 @@ def register(app, auth, now, zone, clean_photo):
         require(row and row["media"] and (row["mime"] or "").startswith("audio/"), "暂不可用", 404)
         if row["transcript"]:
             return {"transcript": row["transcript"]}
+        media = row["media"]
+        db.commit()  # never hold the SQLite write transaction during inference
         import io
 
         global _whisper
@@ -492,12 +560,15 @@ def register(app, auth, now, zone, clean_photo):
             if model is None:
                 with _whisper_lock:
                     if _whisper is None:
-                        from faster_whisper import WhisperModel
+                        try:
+                            from faster_whisper import WhisperModel
+                        except Exception:
+                            raise HTTPException(503, "转写暂不可用，请稍后再试")
 
                         _whisper = WhisperModel("small", device="cpu", compute_type="int8", download_root="/data/whisper", local_files_only=True)
                     model = _whisper
             segments, _ = model.transcribe(
-                io.BytesIO(row["media"]), language="zh", vad_filter=True, initial_prompt="以下是简体中文的普通话录音。"
+                io.BytesIO(media), language="zh", vad_filter=True, initial_prompt="以下是简体中文的普通话录音。"
             )
             text = "".join(s.text for s in segments).strip()
             try:

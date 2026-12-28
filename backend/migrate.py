@@ -22,7 +22,7 @@ def initialize(db):
     # Add idempotency columns to pre-existing tables before schema.sql
     # creates their unique indexes (fresh tables get them from schema.sql).
     for table in ("capsules", "rps", "interactions", "letters", "questions",
-                  "keepsakes", "wish_list"):
+                  "keepsakes", "wish_list", "chat_messages"):
         cols = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
         if cols and "client_id" not in cols:
             db.execute(f"ALTER TABLE {table} ADD COLUMN client_id TEXT")

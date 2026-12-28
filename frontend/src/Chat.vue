@@ -9,6 +9,12 @@ const meName = s.users.find((u: any) => u.id === s.me)?.name || "我";
 type Msg = { id: number; uid: number; kind: string; body: string; created: number };
 const msgs = ref<Msg[]>([]);
 const preview = ref(0);
+const hasMore = ref(false);
+const newBelow = ref(0);
+const failed = ref<{kind:string;body:string;file?:File;id:string}[]>([]);
+const recording = ref(false);
+const cancelHint = ref(false);
+const playingId = ref(0);
 const text = ref("");
 const showEmoji = ref(false);
 const showPlus = ref(false);
@@ -17,22 +23,61 @@ const box = ref<HTMLElement>();
 const stickers = ["bear-happy","bear-hug","bear-kiss","bear-dance","bunny-happy","bunny-hug","bunny-kiss","bunny-dance","bear-heart","bunny-heart","bear-thumb","bunny-thumb"];
 const stickerUrl = (n: string) => new URL(`./art/characters/${n}.png`, import.meta.url).href;
 let timer = 0;
+let loading = false;
+let stopped = false;
 function nearBottom() {
   const el = box.value;
   return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120;
 }
-async function load() {
-  const after = msgs.value.length ? msgs.value[msgs.value.length - 1].id : 0;
-  const follow = nearBottom();
-  const r = await fetch(`/api/chat?after=${after}`, { credentials: "include" });
-  if (!r.ok) return;
-  const list = await r.json();
-  if (list.length) {
-    msgs.value.push(...list);
-    localStorage.setItem("chat-read", String(msgs.value[msgs.value.length-1].id));
-    if (follow) scroll(); // reading history: do not yank to the bottom
-  }
+function merge(list: Msg[]) {
+  const seen = new Set(msgs.value.map((m) => m.id));
+  const fresh = list.filter((m) => !seen.has(m.id));
+  if (fresh.length) msgs.value = [...msgs.value, ...fresh].sort((a,b)=>a.id-b.id);
+  return fresh;
 }
+async function markRead() {
+  if (document.hidden || !msgs.value.length) return;
+  const last = msgs.value[msgs.value.length-1].id;
+  await fetch("/api/chat/read", { method:"PUT", credentials:"include",
+    headers:{"X-Home":"1","Content-Type":"application/json"},
+    body: JSON.stringify({ last_read: last }) }).catch(()=>null);
+}
+async function load(initial=false) {
+  if (loading || stopped) return;
+  loading = true;
+  try {
+    const after = initial || !msgs.value.length ? 0 : msgs.value[msgs.value.length-1].id;
+    const follow = initial || nearBottom();
+    const r = await fetch(`/api/chat?after=${after}&limit=50`, { credentials:"include" });
+    if (!r.ok) return;
+    const data = await r.json();
+    hasMore.value = !!data.has_more;
+    const fresh = merge(data.messages || []);
+    const peerFresh = fresh.filter(m=>m.uid!==s.me).length;
+    if (follow) { scroll(); newBelow.value=0; if(!document.hidden) void markRead(); }
+    else if (peerFresh) newBelow.value += peerFresh;
+  } catch { /* poll retries */ } finally { loading=false; }
+}
+async function loadOlder() {
+  if (loading || !hasMore.value || !msgs.value.length) return;
+  loading = true;
+  const el = box.value; const oldH = el?.scrollHeight||0, oldTop = el?.scrollTop||0;
+  try {
+    const r = await fetch(`/api/chat?before=${msgs.value[0].id}&limit=50`, {credentials:"include"});
+    if (!r.ok) return;
+    const data = await r.json(); hasMore.value = !!data.has_more;
+    const seen = new Set(msgs.value.map(m=>m.id));
+    msgs.value = [...(data.messages||[]).filter((m:Msg)=>!seen.has(m.id)), ...msgs.value];
+    await nextTick();
+    if (el) el.scrollTop = oldTop + (el.scrollHeight - oldH); // keep anchor
+  } catch {} finally { loading=false; }
+}
+function onScroll() {
+  const el=box.value; if(!el) return;
+  if (el.scrollTop < 80) void loadOlder();
+  if (nearBottom()) { newBelow.value=0; void markRead(); }
+}
+function jumpLatest(){ newBelow.value=0; scroll(); void markRead(); }
 function scroll() { nextTick(() => box.value && (box.value.scrollTop = box.value.scrollHeight)); }
 
 // --- Visible-area management (iOS keyboard) ---
@@ -80,34 +125,80 @@ function onOrient() {
   maxVvHeight = 0; // re-baseline after rotation
   scheduleViewport();
 }
-async function send(kind = "text", body = text.value, file?: File) {
-  const fd = new FormData(); fd.append("kind", kind); fd.append("body", body);
-  if (file) fd.append("file", file);
-  const r = await fetch("/api/chat", { method: "POST", credentials: "include", headers: { "X-Home": "1" }, body: fd });
-  if (r.ok) { text.value = ""; showEmoji.value = showPlus.value = false; await load(); }
+type Snap={kind:string;body:string;file?:File;id:string};
+async function deliver(snap:Snap):Promise<boolean>{
+  const fd=new FormData(); fd.append("kind",snap.kind); fd.append("body",snap.body);
+  fd.append("request_id",snap.id); if(snap.file) fd.append("file",snap.file);
+  try{
+    const r=await fetch("/api/chat",{method:"POST",credentials:"include",headers:{"X-Home":"1"},body:fd});
+    if(!r.ok) throw Error();
+    const msg=await r.json(); merge([msg]); scroll(); return true;
+  }catch{ return false; }
 }
-function onFile(e: Event) { const f = (e.target as HTMLInputElement).files?.[0]; if (f) send("image", "", f); }
-let rec: MediaRecorder | null = null; const chunks: Blob[] = [];
-async function toggleRec() {
-  if (rec) { rec.stop(); rec = null; return; }
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  rec = new MediaRecorder(stream); chunks.length = 0;
-  rec.ondataavailable = (e) => chunks.push(e.data);
-  rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); send("voice", "", new File(chunks, "v", { type: rec?.mimeType || "audio/mp4" })); };
-  rec.start();
+async function send(kind="text", body=text.value, file?:File){
+  const snap:Snap={kind,body,file,id:crypto.randomUUID()};
+  if(kind==="text"){ if(!body.trim()) return; if(text.value===body) text.value=""; }
+  showEmoji.value=showPlus.value=false;
+  if(!(await deliver(snap))){ failed.value.push(snap); home.toast("没发出去，点重试"); }
+  else void load();
 }
-async function playVoice(id: number) {
-  const r = await fetch(`/api/chat/${id}/media`, { credentials: "include" });
-  const buf = await r.arrayBuffer();
-  const ctx = new AudioContext();
-  const audio = await ctx.decodeAudioData(buf);
-  const src = ctx.createBufferSource(); src.buffer = audio; src.connect(ctx.destination); src.start();
+async function retry(i:number){
+  const snap=failed.value[i]; if(!snap) return;
+  if(await deliver(snap)){ failed.value.splice(i,1); void load(); }
+  else home.toast("还是没发出去，检查网络");
+}
+function onEnter(e:KeyboardEvent){ if(e.isComposing||(e as any).keyCode===229) return; void send(); }
+function onFile(e:Event){ const f=(e.target as HTMLInputElement).files?.[0]; if(f) void send("image","",f); (e.target as HTMLInputElement).value=""; }
+// press-and-hold recording: release sends, slide up cancels
+let rec:MediaRecorder|null=null, stream:MediaStream|null=null, chunks:Blob[]=[];
+let recCancelled=false, recStartY=0, recTimer=0, starting=false;
+function releaseMic(){ stream?.getTracks().forEach(tr=>tr.stop()); stream=null; }
+async function recDown(e:PointerEvent){
+  if(rec||starting) return; starting=true; recCancelled=false; cancelHint.value=false; recStartY=e.clientY;
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(stopped||!voiceMode.value){ releaseMic(); return; }
+    chunks=[]; rec=new MediaRecorder(stream);
+    const mime=rec.mimeType||"audio/mp4";
+    rec.ondataavailable=(ev)=>chunks.push(ev.data);
+    rec.onstop=()=>{
+      clearTimeout(recTimer); releaseMic(); const done=rec; rec=null; recording.value=false;
+      if(!recCancelled&&chunks.length) void send("voice","",new File(chunks,"v",{type:mime}));
+      chunks=[];
+    };
+    rec.start(); recording.value=true;
+    recTimer=window.setTimeout(()=>{ if(rec) rec.stop(); },60000);
+  }catch{ releaseMic(); home.toast("麦克风没打开，检查权限"); }
+  finally{ starting=false; }
+}
+function recMove(e:PointerEvent){ cancelHint.value=recStartY-e.clientY>70; recCancelled=cancelHint.value; }
+function recUp(){ if(rec) rec.stop(); }
+function recCancel(){ recCancelled=true; if(rec) rec.stop(); }
+function onHide(){ if(document.hidden){ recCancel(); stopVoice(); } else void load(); }
+// single playback, tap again to stop
+let audioCtx:AudioContext|null=null, audioSrc:AudioBufferSourceNode|null=null;
+function stopVoice(){ try{audioSrc?.stop();}catch{} audioSrc=null; playingId.value=0; }
+async function playVoice(id:number){
+  if(playingId.value===id) return stopVoice();
+  stopVoice();
+  try{
+    const r=await fetch(`/api/chat/${id}/media`,{credentials:"include"});
+    if(!r.ok) throw Error();
+    const buf=await r.arrayBuffer();
+    audioCtx??=new AudioContext();
+    const audio=await audioCtx.decodeAudioData(buf);
+    audioSrc=audioCtx.createBufferSource(); audioSrc.buffer=audio;
+    audioSrc.connect(audioCtx.destination); playingId.value=id;
+    audioSrc.onended=()=>{ if(playingId.value===id) playingId.value=0; };
+    audioSrc.start();
+  }catch{ playingId.value=0; home.toast("语音播放失败"); }
 }
 const fmt = (t: number) => new Date(t * 1000).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].created > 300;
 onMounted(() => {
-  load();
-  timer = window.setInterval(load, 3000);
+  void load(true);
+  timer = window.setInterval(()=>{ if(!document.hidden) void load(); }, 3000);
+  document.addEventListener("visibilitychange", onHide);
   savedScrollY = window.scrollY;
   nextTick(applyViewport);
   window.visualViewport?.addEventListener("resize", scheduleViewport);
@@ -117,7 +208,8 @@ onMounted(() => {
   document.addEventListener("visibilitychange", onVisible);
 });
 onUnmounted(() => {
-  clearInterval(timer);
+  stopped=true; clearInterval(timer); recCancel(); releaseMic(); stopVoice();
+  document.removeEventListener("visibilitychange", onHide);
   if (raf) cancelAnimationFrame(raf);
   window.visualViewport?.removeEventListener("resize", scheduleViewport);
   window.visualViewport?.removeEventListener("scroll", scheduleViewport);
@@ -132,7 +224,7 @@ defineEmits(["exit"]);
 <template>
   <div ref="root" class="chat" :style="{ '--chat-reserve': reserve + 'px' }">
     <header><button @click="$emit('exit')">‹</button><div><b>{{ peer?.name }}</b><small>{{ home.state?.users ? "我们的聊天" : "" }}</small></div><span></span></header>
-    <div ref="box" class="msgs">
+    <div ref="box" class="msgs" @scroll="onScroll">
       <template v-for="(m, i) in msgs" :key="m.id">
         <p v-if="gap(i)" class="time">{{ fmt(m.created) }}</p>
         <div class="row" :class="{ mine: m.uid === s.me }">
@@ -140,13 +232,15 @@ defineEmits(["exit"]);
           <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image' }">
             <img v-if="m.kind === 'sticker'" :src="stickerUrl(m.body)" alt="贴纸" />
             <img v-else-if="m.kind === 'image'" :src="`/api/chat/${m.id}/media`" alt="图片" loading="lazy" @click="preview = m.id" />
-            <button v-else-if="m.kind === 'voice'" class="voice-btn" @click="playVoice(m.id)">▶ 语音</button>
+            <button v-else-if="m.kind === 'voice'" class="voice-btn" @click="playVoice(m.id)">{{ playingId===m.id ? "■ 停止" : "▶ 语音" }}</button>
             <span v-else>{{ m.body }}</span>
           </div>
         </div>
-      <Teleport to="body"><div v-if="preview" class="chat-preview" @click="preview = 0"><img :src="`/api/chat/${preview}/media`" alt="大图" /></div></Teleport>
 </template>
     </div>
+    <button v-if="newBelow" class="new-below" @click="jumpLatest">{{ newBelow }} 条新消息 ↓</button>
+    <div v-if="failed.length" class="failed"><span>有消息没发出去</span><button v-for="(f,i) in failed" :key="f.id" @click="retry(i)">重试{{ failed.length>1 ? i+1 : "" }}</button></div>
+    <Teleport to="body"><div v-if="preview" class="chat-preview" @click="preview = 0"><img :src="`/api/chat/${preview}/media`" alt="大图" /></div></Teleport>
     <div v-if="showEmoji" class="panel stickers">
       <button v-for="n in stickers" :key="n" @click="send('sticker', n)"><img :src="stickerUrl(n)" alt="" /></button>
     </div>
@@ -155,9 +249,9 @@ defineEmits(["exit"]);
       <button @click="send('text', '❤️')">❤️ 爱心</button>
     </div>
     <footer>
-      <button @click="voiceMode = !voiceMode"><img class="chat-icon" src="./art/crayon/chat-mic.png" alt="语音" /></button>
-      <button v-if="voiceMode" class="hold" @click="toggleRec">{{ rec ? "松开发送" : "按住说话" }}</button>
-      <input v-else v-model="text" placeholder="发消息" @keyup.enter="send()" />
+      <button @click="recCancel(); voiceMode = !voiceMode"><img class="chat-icon" src="./art/crayon/chat-mic.png" alt="语音" /></button>
+      <button v-if="voiceMode" class="hold" @pointerdown.prevent="recDown" @pointermove="recMove" @pointerup="recUp" @pointercancel="recCancel" @contextmenu.prevent>{{ recording ? (cancelHint ? "松开取消" : "松开发送，上滑取消") : "按住说话" }}</button>
+      <input v-else v-model="text" placeholder="发消息" @keydown.enter="onEnter" />
       <button @click="showEmoji = !showEmoji; showPlus = false"><img class="chat-icon" src="./art/crayon/chat-emoji.png" alt="表情" /></button>
       <button v-if="!text" @click="showPlus = !showPlus; showEmoji = false"><img class="chat-icon" src="./art/crayon/chat-plus.png" alt="更多" /></button>
       <button v-else class="send" @click="send()">发送</button>
@@ -190,5 +284,5 @@ footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;f
 .bubble.me *{color:#fff!important}
 .bubble.peer{background:#fffdf8!important;color:#4a3423!important;border:1px solid #e8d5b8}
 .chat-preview{position:fixed;inset:0;z-index:200;background:#000e;display:grid;place-items:center}.chat-preview img{max-width:100%;max-height:100%;object-fit:contain}
-.voice-btn{background:none;border:0;font-size:16px;color:inherit;padding:4px 8px}
+.new-below{position:absolute;right:20px;bottom:150px;z-index:5;background:#b94f40;color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:800;box-shadow:0 6px 16px rgba(185,79,64,.35)}.failed{flex:none;display:flex;gap:10px;align-items:center;padding:8px 20px;color:#b94f40;font-size:13px}.failed button{background:#fffaf2;border:1px solid #e8b4a6;border-radius:999px;padding:5px 12px;color:#b94f40;font-weight:800}.hold{touch-action:none;user-select:none;-webkit-user-select:none}.voice-btn{background:none;border:0;font-size:16px;color:inherit;padding:4px 8px}
 </style>
