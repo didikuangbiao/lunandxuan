@@ -24,3 +24,19 @@ test("missing nav reserves nothing", () => {
   assert.equal(navReserve(844, null), 0);
   assert.equal(chatReserve(844, 844, 844, null), 0);
 });
+
+import { captureAnchor, restoredScrollTop } from "../src/viewport.ts";
+// 390x844 simulation: keyboard shrinks visual viewport by 335px.
+// Message list clientHeight 700 -> 365, scrollHeight unchanged 2000.
+test("keyboard open keeps bottom distance 0 (was 268px regression)", () => {
+  const before = captureAnchor(2000, 1300, 700); // at bottom
+  const top = restoredScrollTop(before, 2000);
+  const clamped = Math.min(top, 2000 - 365); // browser clamps scrollTop
+  assert.equal(2000 - clamped - 365, 0); // bottom distance stays 0
+});
+test("keyboard open/close keeps history anchor", () => {
+  const before = captureAnchor(2000, 400, 700);
+  assert.equal(restoredScrollTop(before, 2000), 400);
+  const afterClose = captureAnchor(2000, 400, 365);
+  assert.equal(restoredScrollTop(afterClose, 2000), 400);
+});

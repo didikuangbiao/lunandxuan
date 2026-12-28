@@ -24,3 +24,15 @@ export function chatReserve(
 ): number {
   return keyboardOpen(maxVvHeight, vvHeight) ? 0 : navReserve(innerHeight, navTop);
 }
+
+// Scroll restoration across a visual-viewport resize (keyboard open/
+// close, candidate bar, sticker/voice panel, rotation). Capture the
+// pre-layout state, then compute the post-layout scrollTop: stuck to
+// bottom stays stuck; history reading keeps the same anchor gap.
+export type ScrollAnchor = { wasBottom: boolean; gap: number };
+export function captureAnchor(scrollHeight: number, scrollTop: number, clientHeight: number): ScrollAnchor {
+  return { wasBottom: scrollHeight - scrollTop - clientHeight < 120, gap: scrollHeight - scrollTop };
+}
+export function restoredScrollTop(anchor: ScrollAnchor, scrollHeight: number): number {
+  return anchor.wasBottom ? scrollHeight : Math.max(0, scrollHeight - anchor.gap);
+}

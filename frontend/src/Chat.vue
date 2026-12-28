@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref } from "vue";
 import { useHome } from "./store";
-import { chatReserve, keyboardOpen } from "./viewport";
+import { captureAnchor, chatReserve, keyboardOpen, restoredScrollTop } from "./viewport";
 import { ChatSync } from "./chatSync";
 import { RecorderSession } from "./recorderSession";
 const home = useHome();
@@ -98,12 +98,19 @@ function applyViewport() {
   raf = 0;
   const el = root.value;
   if (!el) return;
+  // Save stick-to-bottom / reading anchor BEFORE layout changes.
+  const list = box.value;
+  const anchor = list ? captureAnchor(list.scrollHeight, list.scrollTop, list.clientHeight) : null;
+  const restore = () => nextTick(() => {
+    if (list && anchor) list.scrollTop = restoredScrollTop(anchor, list.scrollHeight);
+  });
   const vv = window.visualViewport;
   if (!vv) { // fallback: CSS 100dvh + measured reserve
     reserve.value = chatReserve(0, 0, window.innerHeight, navTop());
     el.style.removeProperty("height");
     el.style.removeProperty("top");
     document.body.classList.remove("chat-kb");
+    restore();
     return;
   }
   maxVvHeight = Math.max(maxVvHeight, vv.height);
@@ -112,7 +119,7 @@ function applyViewport() {
   el.style.top = vv.offsetTop + "px";
   document.body.classList.toggle("chat-kb", open);
   reserve.value = chatReserve(maxVvHeight, vv.height, window.innerHeight, navTop());
-  if (open && nearBottom()) scroll();
+  restore();
 }
 function scheduleViewport() {
   if (!raf) raf = requestAnimationFrame(applyViewport);
