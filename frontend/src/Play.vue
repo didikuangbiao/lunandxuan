@@ -12,11 +12,17 @@ const tab = computed(() => props.tab);
 // 时光胶囊
 const body = ref("");
 const due = ref("");
+// One request id per draft: a retry after a network failure reuses it, so
+// the server dedupes instead of burying the capsule twice. The draft and
+// id are kept until the server confirms the save.
+let draftId = "";
 async function bury() {
   if (!body.value.trim() || !due.value) return home.toast("写点什么，并选日期");
   const ts = Math.floor(new Date(due.value + "T09:00:00").getTime() / 1000);
-  if (await home.send("capsule", { body: body.value.trim(), due: ts })) {
+  draftId ||= crypto.randomUUID();
+  if (await home.send("capsule", { body: body.value.trim(), due: ts, request_id: draftId })) {
     body.value = "";
+    draftId = "";
     home.toast("胶囊埋好啦，到日子才能打开");
   }
 }
@@ -58,7 +64,8 @@ const waiting = computed(
   () => rounds.value[0] && rounds.value[0].mine !== undefined && rounds.value[0].theirs === undefined,
 );
 async function play(choice: number) {
-  if (await home.send("rps", { choice })) home.toast("出拳啦，等对方");
+  if (await home.send("rps", { choice, request_id: crypto.randomUUID() }))
+    home.toast("出拳啦，等对方");
 }
 
 // 年度回顾

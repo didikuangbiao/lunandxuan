@@ -137,7 +137,67 @@ export const useHome = defineStore("home", () => {
       busy.value = false;
     }
   }
-  return { state, ready, busy, notice, error, sync, toast, send };
+  const cursors: Record<string, string | null> = {};
+  async function historyPage(kind: string, extra = "") {
+    if (cursors[kind] === null) return [];
+    const cursor = cursors[kind] ? "&cursor=" + encodeURIComponent(cursors[kind]!) : "";
+    const data = await api(`history?kind=${kind}&limit=100${cursor}${extra}`);
+    cursors[kind] = data.next_cursor;
+    return data.items as any[];
+  }
+  function merge<T>(list: T[], items: T[], key: (x: T) => string) {
+    const seen = new Set(list.map(key));
+    for (const item of items) if (!seen.has(key(item))) list.push(item);
+  }
+  // Pull one older page of each long-lived record type into state.
+  async function loadEarlier() {
+    const s = state.value;
+    if (!s) return 0;
+    // Seed cursors from the oldest record snapshot already delivered.
+    if (cursors.diaries === undefined && s.diaries.length) {
+      const d = s.diaries[s.diaries.length - 1];
+      cursors.diaries = d.day + "|" + d.uid;
+    }
+    if (cursors.moods === undefined && s.moods.length) {
+      const m = s.moods[s.moods.length - 1];
+      cursors.moods = m.day + "|" + m.uid;
+    }
+    if (cursors.questions === undefined && s.questions.length)
+      cursors.questions = String(s.questions[s.questions.length - 1].id);
+    if (cursors.letters === undefined && s.letters.length) {
+      const l = s.letters[s.letters.length - 1];
+      cursors.letters = l.due + "|" + l.id;
+    }
+    if (cursors.keepsakes === undefined && s.life.keepsakes.length)
+      cursors.keepsakes = String(s.life.keepsakes[s.life.keepsakes.length - 1].id);
+    let added = 0;
+    const before = [s.diaries.length, s.moods.length, s.questions.length, s.letters.length, s.life.keepsakes.length];
+    merge(s.diaries, await historyPage("diaries"), (d) => d.day + "|" + d.uid);
+    merge(s.moods, await historyPage("moods"), (m) => m.day + "|" + m.uid);
+    merge(s.questions, await historyPage("questions"), (q) => "q" + q.id);
+    merge(s.letters, await historyPage("letters"), (l) => "l" + l.id);
+    merge(s.life.keepsakes, await historyPage("keepsakes"), (k: any) => "k" + k.id);
+    s.diaries.sort((a, b) => b.day.localeCompare(a.day));
+    s.moods.sort((a, b) => b.day.localeCompare(a.day));
+    s.questions.sort((a, b) => b.id - a.id);
+    s.letters.sort((a, b) => b.due - a.due);
+    const after = [s.diaries.length, s.moods.length, s.questions.length, s.letters.length, s.life.keepsakes.length];
+    added = after.reduce((n, v, i) => n + v - before[i], 0);
+    if (!added) toast("已经是最早的记录啦");
+    return added;
+  }
+  // Exact-day fetch so calendar / last-year views work beyond page one.
+  async function loadDay(day: string) {
+    const s = state.value;
+    if (!s || s.diaries.some((d) => d.day === day)) return;
+    const [diaries, moods] = await Promise.all([
+      api(`history?kind=diaries&day=${day}`),
+      api(`history?kind=moods&day=${day}`),
+    ]).catch(() => [null, null]);
+    if (diaries) merge(s.diaries, diaries.items, (d) => d.day + "|" + d.uid);
+    if (moods) merge(s.moods, moods.items, (m) => m.day + "|" + m.uid);
+  }
+  return { state, ready, busy, notice, error, sync, toast, send, loadEarlier, loadDay };
 });
 
 export type Drawing = {

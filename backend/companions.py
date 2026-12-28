@@ -5,6 +5,7 @@ from math import hypot
 from threading import Lock
 from typing import Literal
 
+import idempotent
 import push
 from fastapi import Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
@@ -310,33 +311,51 @@ def register(app, auth, now, zone, clean_photo):
         body = str(data.get("body", "")).strip()[:2000]
         due = int(data.get("due", 0))
         require(body and due > now(), "写点什么，并选未来的日期")
-        if push.throttled(u, "capsule"):
-            return
-        db.execute(
-            "INSERT INTO capsules(uid,body,at,due) VALUES(?,?,?,?)",
-            (u, body, now(), due),
+        rid = idempotent.request_id(data.get("request_id"))
+        old = idempotent.existing(db, "capsules", u, rid)
+        if old:
+            require(old["body"] == body and old["due"] == due,
+                    "这份胶囊已保存，内容不同请重新填写", 409)
+            return {"id": old["id"], "duplicate": True}
+        cur = db.execute(
+            "INSERT INTO capsules(uid,body,at,due,client_id) VALUES(?,?,?,?,?)",
+            (u, body, now(), due, rid),
         )
-        push.enqueue(db, u, "capsule", now(), "c" + str(due))
+        push.enqueue_throttled(db, u, "capsule", now(), "c" + str(cur.lastrowid))
+        return {"id": cur.lastrowid, "duplicate": False}
 
     @app.post("/api/rps")
     def rps(data: dict, user=auth):
         db, u = user
         choice = int(data.get("choice", -1))
         require(choice in (0, 1, 2), "出拳无效")
-        if push.throttled(u, "rps"):
-            return
-        db.execute("INSERT INTO rps(uid,choice,at) VALUES(?,?,?)", (u, choice, now()))
-        push.enqueue(db, 3 - u, "rps", now(), "r" + str(now()))
+        rid = idempotent.request_id(data.get("request_id"))
+        old = idempotent.existing(db, "rps", u, rid)
+        if old:
+            require(old["choice"] == choice, "这一拳已记录", 409)
+            return {"id": old["id"], "duplicate": True}
+        cur = db.execute(
+            "INSERT INTO rps(uid,choice,at,client_id) VALUES(?,?,?,?)",
+            (u, choice, now(), rid),
+        )
+        push.enqueue_throttled(db, u, "rps", now(), "r" + str(cur.lastrowid))
+        return {"id": cur.lastrowid, "duplicate": False}
 
     @app.post("/api/wish-list")
     def wish_add(data: dict, user=auth):
         db, u = user
         body = str(data.get("body", "")).strip()[:200]
         require(body, "写下想一起做的事")
-        db.execute(
-            "INSERT INTO wish_list(uid,body,done,at) VALUES(?,?,0,?)",
-            (u, body, now()),
+        rid = idempotent.request_id(data.get("request_id"))
+        old = idempotent.existing(db, "wish_list", u, rid)
+        if old:
+            require(old["body"] == body, "这个愿望已保存", 409)
+            return {"id": old["id"], "duplicate": True}
+        cur = db.execute(
+            "INSERT INTO wish_list(uid,body,done,at,client_id) VALUES(?,?,0,?,?)",
+            (u, body, now(), rid),
         )
+        return {"id": cur.lastrowid, "duplicate": False}
 
     @app.put("/api/wish-list/{key}")
     def wish_toggle(key: int, data: dict, user=auth):
@@ -403,6 +422,7 @@ def register(app, auth, now, zone, clean_photo):
         spot: Literal["沙发", "窗台", "书桌"] = Form("沙发"),
         body: str = Form("", max_length=600),
         due: int = Form(0, ge=0, le=4102444800),
+        request_id: str = Form(""),
         file: UploadFile | None = None,
         user=auth,
     ):
@@ -427,10 +447,15 @@ def register(app, auth, now, zone, clean_photo):
             require(mime and mime.startswith("audio/") and not due, "请先录音")
             push.enqueue(db, u, "voice", t)
         require(body.strip() or media, "请放入礼物")
-        db.execute(
-            "INSERT INTO keepsakes(uid,kind,spot,body,at,due,mime,media) VALUES(?,?,?,?,?,?,?,?)",
-            (u, kind, spot, body.strip(), t, max(t, due), mime, media),
+        rid = idempotent.request_id(request_id)
+        old = idempotent.existing(db, "keepsakes", u, rid)
+        if old:
+            return {"id": old["id"], "duplicate": True}
+        cur = db.execute(
+            "INSERT INTO keepsakes(uid,kind,spot,body,at,due,mime,media,client_id) VALUES(?,?,?,?,?,?,?,?,?)",
+            (u, kind, spot, body.strip(), t, max(t, due), mime, media, rid),
         )
+        return {"id": cur.lastrowid, "duplicate": False}
 
     @app.get("/api/keepsakes/{key}")
     def attachment(key: int, user=auth):
