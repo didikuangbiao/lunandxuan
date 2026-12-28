@@ -670,13 +670,15 @@ onUnmounted(() => {
       <template v-if="!page">
         <section class="hero">
           <div class="love" @click="show('设置')">
-            {{ s.couple.start ? "我们已经相爱" : "今天是" }}
+            <span class="love-label">{{
+              s.couple.start ? "我们已经相爱" : "今天是"
+            }}</span>
             <strong>{{
               s.couple.start
                 ? days(s.today, s.couple.start) + 1
                 : s.today.slice(5).replace("-", " / ")
             }}</strong>
-            {{ s.couple.start ? "天" : "" }}
+            <span class="love-unit">{{ s.couple.start ? "天" : "" }}</span>
           </div>
           <Scene
             :moods="moods"

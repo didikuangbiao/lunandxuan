@@ -1548,3 +1548,185 @@ main.today .moods button, main.today .shortcuts button, main.today .memory-entri
 .scene .actor { transform-origin: 50% 100% !important; }
 
 .scene .name-tag, .scene .actor-name, .scene .tag { border-radius: 999px !important; }
+
+/* ==== 大厂简约设计层 2026-12-28：三级字阶 / 8pt 间距 / 克制留白 ==== */
+:root {
+  --fs-title: 20px;
+  --fs-body: 15px;
+  --fs-aux: 12px;
+  --ink: #4a3428;
+  --ink-2: #8a6a52;
+  --ink-3: #b39a80;
+  --hairline: rgba(140, 90, 40, 0.08);
+  --glass: rgba(255, 252, 246, 0.55);
+  --shadow-soft: 0 8px 24px rgba(140, 90, 40, 0.10), 0 1px 4px rgba(140, 90, 40, 0.06);
+}
+body { font-size: var(--fs-body); line-height: 1.5; color: var(--ink); }
+main p { font-size: var(--fs-body); line-height: 1.5; }
+main small { font-size: var(--fs-aux); line-height: 1.5; font-weight: 400; color: var(--ink-2); }
+main h1, main h2 { font-size: var(--fs-title); font-weight: 800; letter-spacing: 0; line-height: 1.5; }
+main h3 { font-size: var(--fs-body); font-weight: 600; letter-spacing: 0; }
+
+/* 留白：边距 20，区块 24，元素 8 的倍数 */
+main:not(.guest) {
+  padding-left: 20px; padding-right: 20px;
+  padding-top: calc(16px + env(safe-area-inset-top));
+}
+main .hero { margin: 0; }
+main .between { margin: 24px 0 16px; min-height: 0; }
+main .pair { gap: 16px; margin: 0 0 24px; }
+main .inbox, main .actions { margin-top: 24px; }
+main .note { margin-top: 8px; padding: 0; font-size: var(--fs-aux); color: var(--ink-2); text-align: center; }
+
+/* 顶栏 */
+main header { min-height: 40px; gap: 8px; margin-bottom: 24px; }
+main header h1 { margin-right: auto; }
+main header h1 img { width: 96px; display: block; }
+main.memories header h1 { font-size: var(--fs-title); }
+main header .icon, main header .alert-count {
+  width: 36px; height: 36px; flex: 0 0 36px;
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  border-radius: 50%; border: 0;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-size: var(--fs-aux); font-weight: 600; color: var(--ink-2);
+  padding: 0; margin: 0;
+}
+main header .alert-count { width: auto; flex: 0 0 auto; padding: 0 12px; border-radius: 999px; }
+main header .icon img { width: 20px; height: 20px; }
+main header .alert-count svg { width: 16px; height: 16px; }
+main header #presence .status {
+  border: 0; border-radius: 999px; padding: 6px 12px;
+  background: var(--glass); box-shadow: inset 0 0 0 1px var(--hairline);
+  font-size: var(--fs-aux); font-weight: 600; color: var(--ink-2);
+}
+
+/* 相爱天数 */
+main .love {
+  display: flex; align-items: baseline; justify-content: center; gap: 8px;
+  margin-bottom: 16px; line-height: 1.5; font-weight: 400;
+}
+main .love-label { font-size: var(--fs-body); font-weight: 600; color: var(--ink-2); }
+main .love strong {
+  font-size: 40px; font-weight: 800; font-style: normal;
+  color: var(--red); margin: 0; line-height: 1; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+main .love-unit { font-size: var(--fs-aux); font-weight: 600; color: var(--ink-3); }
+
+/* 场景卡 */
+main .hero .scene {
+  border-radius: 24px !important;
+  box-shadow: var(--shadow-soft) !important;
+  mask-image: none !important; -webkit-mask-image: none !important;
+  margin-top: 0;
+}
+main .scene .tag, main .scene .sky-label {
+  background: rgba(255, 250, 242, 0.55) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(1.6);
+  backdrop-filter: blur(12px) saturate(1.6);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 2px 8px rgba(90, 55, 25, 0.12) !important;
+  border-radius: 999px !important;
+  font-size: var(--fs-aux); font-weight: 600; color: var(--ink);
+  padding: 4px 12px; line-height: 1.5;
+}
+main .hero .presence {
+  margin-top: 16px; font-size: var(--fs-aux); font-weight: 600; color: var(--ink-2);
+}
+main .hero .perfect {
+  margin-top: 8px; padding: 0; background: none; box-shadow: none;
+  font-size: var(--fs-body); font-weight: 800; color: var(--red);
+}
+main .hero .fortune {
+  margin-top: 8px; font-size: var(--fs-aux); font-weight: 400; color: var(--ink-2); letter-spacing: 0;
+}
+main .hero .meet {
+  margin-top: 16px; font-size: var(--fs-body); font-weight: 600; color: var(--ink-2);
+  letter-spacing: 0; padding: 8px 0;
+}
+
+/* 按钮区：基线对齐，间距均匀 */
+main .moods { margin-top: 24px !important; gap: 16px 8px !important; padding: 0 !important; }
+main .moods button, main .shortcuts button, main .memory-entries button {
+  justify-content: flex-end !important; gap: 8px !important; padding: 0 !important;
+  font-weight: 600 !important; line-height: 1.5;
+}
+main .moods button { font-size: var(--fs-body) !important; color: var(--ink) !important; }
+main .moods button:nth-child(n+4) { font-size: var(--fs-aux) !important; color: var(--ink-2) !important; }
+main .moods button.primary-action { font-weight: 800 !important; color: var(--red) !important; }
+main .moods button span, main .shortcuts button span, main .memory-entries button span { line-height: 1.5; }
+main .shortcuts { margin-top: 16px; gap: 8px !important; padding: 0 !important; }
+main .shortcuts button { font-size: var(--fs-aux) !important; color: var(--ink-2) !important; }
+main .actions { gap: 16px; }
+main .actions button { gap: 8px; font-size: var(--fs-body); font-weight: 600; color: var(--ink); }
+main .actions img { width: 56px; height: 56px; object-fit: contain; }
+
+/* 今天的我们 / 收件箱卡片 */
+main .polaroid {
+  border-radius: 20px; padding: 16px; transform: none;
+  box-shadow: var(--shadow-soft); background-color: var(--card-bg);
+}
+main .polaroid + button { transform: none; }
+main .polaroid:before, main .polaroid + button:before { display: none; }
+main .polaroid b { font-size: var(--fs-body); font-weight: 600; margin-top: 8px; letter-spacing: 0; }
+main .shot { border-radius: 12px; font-size: var(--fs-body); font-weight: 600; }
+main .inbox {
+  border-radius: 20px; border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-soft); overflow: hidden;
+}
+main .inbox button { padding: 16px; font-size: var(--fs-body); font-weight: 400; gap: 8px; }
+main .inbox button + button { border-top: 1px solid var(--hairline); }
+
+/* 底部导航：更通透毛玻璃 */
+body > nav {
+  padding: 4px; gap: 4px;
+  background: linear-gradient(120deg, rgba(255,255,255,0.32), rgba(255,255,255,0.16) 45%, rgba(255,233,214,0.20));
+  -webkit-backdrop-filter: blur(28px) saturate(1.8) brightness(1.08);
+  backdrop-filter: blur(28px) saturate(1.8) brightness(1.08);
+  border: 0.5px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,0.7), 0 12px 32px rgba(140, 90, 40, 0.16);
+}
+body > nav button {
+  padding: 8px 0 !important; gap: 8px;
+  font-size: var(--fs-body) !important; font-weight: 600; color: var(--ink-2);
+}
+body > nav button.active {
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,0.9), 0 2px 8px rgba(140, 90, 40, 0.10);
+  color: var(--red); font-weight: 800;
+}
+
+/* 回忆页 */
+main.memories .tabs { margin: 0 0 16px; gap: 8px; }
+main.memories .tabs button {
+  min-height: 56px; gap: 4px; border-radius: 999px;
+  font-size: var(--fs-aux); font-weight: 600; color: var(--ink-2);
+}
+main.memories .tabs button.active { background: var(--glass); color: var(--red); font-weight: 800; }
+main.memories .tabs button.active:before { display: none; }
+main .memory-entries { display: flex; gap: 16px; margin: 0 0 24px; }
+main .memory-entries button { flex: 1; font-size: var(--fs-body) !important; color: var(--ink) !important; }
+main .calendar, main .timeline button, main .chapter {
+  border-radius: 20px; border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-soft);
+}
+main .calendar { padding: 16px; margin-bottom: 24px; }
+main .calendar .between { margin: 0 0 16px; min-height: 40px; }
+main .calendar .between b, main .chapter b {
+  background: var(--glass); border-radius: 999px; transform: none;
+  padding: 4px 16px; font-size: var(--fs-body); font-weight: 600;
+}
+main .grid { margin: 0 0 8px; gap: 4px; }
+main .grid button { font-size: var(--fs-body); font-weight: 400; }
+main .grid small { border-bottom: 1px solid var(--hairline); padding-bottom: 8px; }
+main .legend { border-top: 1px solid var(--hairline); margin: 0; padding: 8px 0 0; gap: 16px; }
+main .chapter { margin-bottom: 16px; min-height: 64px; }
+main .timeline { display: grid; gap: 16px; }
+main .timeline button { padding: 16px; gap: 8px; margin: 0; }
+main .story-label { font-size: var(--fs-body); font-weight: 600; gap: 8px; }
+main .story-label small { font-weight: 400; color: var(--ink-3); }
+main .timeline button > span {
+  font-size: var(--fs-body); line-height: 1.5; background: none; color: var(--ink-2);
+}
+main .day-title { font-size: var(--fs-title); background: none; transform: none; }
+main .empty { font-size: var(--fs-body); color: var(--ink-2); padding: 24px 0; }

@@ -46,7 +46,6 @@ const place = (v?: [number, number, number]) =>
       :src="character.poses[pose] || character.poses.idle"
       alt=""
     />
-    <img v-if="outfit" class="outfit-on" :src="outfit" alt="" />
     <span v-if="pose === 'kiss' || pose === 'hug'" class="fx heart">♡</span>
     <span v-if="pose === 'happy'" class="fx spark">✧</span>
     <span v-if="pose === 'sleep'" class="fx zzz">z Z</span>
@@ -84,7 +83,6 @@ const place = (v?: [number, number, number]) =>
         alt=""
       />
     </span>
-    <img v-if="outfit" class="outfit-on" :src="outfit" alt="" />
     <span v-if="pose === 'kiss' || pose === 'hug'" class="fx heart">♡</span>
     <span v-if="pose === 'happy'" class="fx spark">✧</span>
     <span v-if="pose === 'sleep'" class="fx zzz">z Z</span>
@@ -698,5 +696,4 @@ const place = (v?: [number, number, number]) =>
     animation: none !important;
   }
 }
-.outfit-on { position:absolute; width:44%; left:28%; top:4%; z-index:3; pointer-events:none; filter:drop-shadow(0 2px 3px #6b3a1e33); }
 </style>
