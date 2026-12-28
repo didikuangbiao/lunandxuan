@@ -80,22 +80,23 @@ defineEmits(["exit"]);
   </div>
 </template>
 <style scoped>
-.chat{position:fixed;inset:0;z-index:60;background:#ededed;display:flex;flex-direction:column}
-header{display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:#f7f7f7;border-bottom:1px solid #ddd}
-header button{font-size:28px;background:none;border:0}header div{flex:1;text-align:center;display:grid}header small{color:#888;font-size:11px}
-.msgs{flex:1;overflow-y:auto;padding:16px 12px}
-.time{text-align:center;color:#999;font-size:11px;margin:14px 0}
-.row{display:flex;gap:8px;margin:10px 0;align-items:flex-start}.row.mine{flex-direction:row-reverse}
-.avatar{width:40px;height:40px;border-radius:6px;object-fit:cover;background:#fff}
-.bubble{background:#fff;border-radius:6px;padding:10px 12px;max-width:68%;font-size:16px;line-height:1.45;word-break:break-word}
-.mine .bubble{background:#95ec69}
-.bubble.sticker,.bubble.media{background:none!important;padding:0}.bubble img{max-width:150px;border-radius:8px;display:block}
-.panel{background:#f7f7f7;border-top:1px solid #ddd;padding:12px}
-.stickers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.stickers button{background:none;border:0}.stickers img{width:64px;height:64px;object-fit:contain}
-.plus{display:flex;gap:20px}.plus label,.plus button{background:#fff;border:0;border-radius:12px;padding:16px;font-size:14px}
-footer{display:flex;gap:8px;align-items:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#f7f7f7;border-top:1px solid #ddd}
-footer button{background:none;border:0;font-size:24px}
-footer input{flex:1;border:0;border-radius:6px;padding:11px;font-size:16px;background:#fff}
-.hold{flex:1;background:#fff!important;border-radius:6px;padding:11px;font-size:15px!important;font-weight:700}
-.send{background:#07c160!important;color:#fff;border-radius:6px;padding:9px 16px;font-size:15px!important;font-weight:700}
+.chat{position:fixed;inset:0;z-index:60;background:#fcf0dd;display:flex;flex-direction:column;color:#6b4f3a}
+header{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 20px 12px;background:rgba(255,250,242,.72);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);border-bottom:1px solid rgba(140,90,40,.08)}
+header button{font-size:28px;background:none;border:0;color:#8a6a4f}header div{flex:1;text-align:center;display:grid}header b{color:#6b4f3a;font-weight:800;font-size:17px}header small{color:#a98a6d;font-size:11px}
+.msgs{flex:1;overflow-y:auto;padding:16px 20px;scrollbar-width:none}.msgs::-webkit-scrollbar{display:none}
+.time{text-align:center;color:#b39a7d;font-size:11px;margin:16px 0}
+.row{display:flex;gap:10px;margin:12px 0;align-items:flex-start}.row.mine{flex-direction:row-reverse}
+.avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#fffaf2;box-shadow:0 4px 12px rgba(140,90,40,.14)}
+.bubble{background:#fffaf2;color:#6b4f3a;border-radius:20px;padding:11px 15px;max-width:68%;font-size:15px;line-height:1.5;word-break:break-word;box-shadow:0 6px 18px rgba(140,90,40,.10)}
+.mine .bubble{background:linear-gradient(135deg,#f6c9b8,#eeb39e);color:#7a3b2e;border-bottom-right-radius:6px}
+.row:not(.mine) .bubble{border-bottom-left-radius:6px}
+.bubble.sticker,.bubble.media{background:none!important;padding:0;box-shadow:none}.bubble img{max-width:150px;border-radius:16px;display:block}
+.panel{background:rgba(255,250,242,.85);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1px solid rgba(140,90,40,.08);padding:16px 20px}
+.stickers{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stickers button{background:none;border:0}.stickers img{width:64px;height:64px;object-fit:contain}
+.plus{display:flex;gap:16px}.plus label,.plus button{background:#fffaf2;border:0;border-radius:20px;padding:16px 20px;font-size:14px;color:#6b4f3a;font-weight:600;box-shadow:0 6px 18px rgba(140,90,40,.10)}
+footer{display:flex;gap:10px;align-items:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(255,250,242,.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);border-top:1px solid rgba(140,90,40,.08)}
+footer button{background:none;border:0;font-size:23px;color:#8a6a4f}
+footer input{flex:1;border:0;border-radius:999px;padding:12px 16px;font-size:15px;background:#fffaf2;color:#6b4f3a;box-shadow:inset 0 0 0 1px rgba(140,90,40,.10);outline:none}
+.hold{flex:1;background:#fffaf2!important;border-radius:999px;padding:12px;font-size:15px!important;font-weight:700;color:#6b4f3a!important;box-shadow:inset 0 0 0 1px rgba(140,90,40,.10)}
+.send{background:#b94f40!important;color:#fff;border-radius:999px;padding:10px 20px;font-size:15px!important;font-weight:800;box-shadow:0 6px 16px rgba(185,79,64,.35)}
 </style>
