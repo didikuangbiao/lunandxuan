@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Image as Photo } from "lucide-vue-next";
+import Sketch from "./Sketch.vue";
+import { dayOf, grid, shift } from "./date";
 import { useHome } from "./store";
 import { navReserve, keyboardOpen } from "./viewport";
 import { ChatSync } from "./chatSync";
@@ -199,7 +201,7 @@ function visibleMaxId() {
   // sitting wholly behind one of them is not actually seen, even
   // though its rect intersects the list. Rows beside the controls or
   // extending below them still count.
-  const controls = [...el.parentElement?.querySelectorAll<HTMLElement>(".chat-back,.capsule") || []]
+  const controls = [...el.parentElement?.querySelectorAll<HTMLElement>(".chat-back,.search-btn,.capsule") || []]
     .map((c) => c.getBoundingClientRect());
   let max = 0;
   for (const row of el.querySelectorAll<HTMLElement>(".row[data-id]")) {
@@ -215,7 +217,7 @@ function visibleMaxId() {
 async function markRead() {
   // A message behind the appearance panel (or the image preview)
   // has not been seen, however near the bottom the list sits.
-  if (stopped || document.hidden || showThemes.value || preview.value
+  if (stopped || document.hidden || showThemes.value || showSearch.value || preview.value
       || !box.value || !msgs.value.length) return;
   // Submit only after rendering, from the real visible position, and
   // re-validate the component is still alive, foregrounded and
@@ -234,21 +236,22 @@ async function markRead() {
   if (!ok && readSent === last) readSent = prev; // allow a later retry
 }
 async function load(initial=false) {
-  if (loading || stopped) return;
+  if (loading || stopped || viewingDay.value) return;
   // Until the initial latest page succeeds, every poll retries it.
   // Falling through to after=0 would walk from the oldest message and
   // lose history paging state.
   const first = initial || !initialized;
+  const dayAtStart = viewingDay.value;
   loading = true;
   const c = new AbortController();
   ctrl = c;
   try {
     const url = first ? `/api/chat?limit=50` : `/api/chat?after=${syncState.syncCursor}&limit=50`;
     const r = await fetch(url, { credentials:"include", signal:c.signal });
-    if (stopped) return;
+    if (stopped || viewingDay.value !== dayAtStart) return;
     if (!r.ok) return;
     const data = await r.json();
-    if (stopped) return;
+    if (stopped || viewingDay.value !== dayAtStart) return;
     // Decide following from the position when the response lands, not
     // when it was sent: the user may have scrolled up to read history
     // while it was in flight.
@@ -264,17 +267,18 @@ async function load(initial=false) {
   finally { loading=false; if (ctrl===c) ctrl=null; }
 }
 async function loadOlder() {
-  if (loading || stopped || !initialized || !syncState.historyHasMore || !msgs.value.length) return;
+  if (loading || stopped || viewingDay.value || !initialized || !syncState.historyHasMore || !msgs.value.length) return;
+  const dayAtStart = viewingDay.value;
   loading = true;
   const c = new AbortController();
   ctrl = c;
   const el = box.value; const oldH = el?.scrollHeight||0, oldTop = el?.scrollTop||0;
   try {
     const r = await fetch(`/api/chat?before=${syncState.historyCursor}&limit=50`, {credentials:"include", signal:c.signal});
-    if (stopped) return;
+    if (stopped || viewingDay.value !== dayAtStart) return;
     if (!r.ok) return;
     const data = await r.json();
-    if (stopped) return;
+    if (stopped || viewingDay.value !== dayAtStart) return;
     syncState.applyHistory(data.messages||[], !!data.has_more);
     publish();
     await nextTick();
@@ -283,8 +287,10 @@ async function loadOlder() {
 }
 function onScroll() {
   const el=box.value; if(!el || stopped) return;
-  if (el.scrollTop < 80) void loadOlder();
-  if (nearBottom()) { newBelow.value=0; void markRead(); }
+  if (openTimeId.value) openTimeId.value = 0;
+  if (!viewingDay.value && el.scrollTop < 80) void loadOlder();
+  if (viewingDay.value && dayMore.value && el.scrollHeight - el.scrollTop - el.clientHeight < 100) void loadDayMore();
+  if (!viewingDay.value && nearBottom()) { newBelow.value=0; void markRead(); }
 }
 async function jumpLatest(){ newBelow.value=0; await scroll(); await markRead(); }
 function scroll() {
@@ -461,7 +467,7 @@ function measureChrome() {
   const el = root.value;
   if (!el) return;
   const chatTop = el.getBoundingClientRect().top;
-  const controls = el.querySelectorAll<HTMLElement>(".chat-back,.capsule");
+  const controls = el.querySelectorAll<HTMLElement>(".chat-back,.search-btn,.capsule");
   let clear = 0;
   for (const c of controls)
     clear = Math.max(clear, c.getBoundingClientRect().bottom - chatTop);
@@ -497,7 +503,7 @@ function applyViewport() {
   vvBox.value = { height, top };
   measureChrome();
   if (pinned) void nextTick(() => {
-    if (list.isConnected) list.scrollTop = list.scrollHeight;
+    if (list.isConnected && !viewingDay.value) list.scrollTop = list.scrollHeight;
   });
 }
 function scheduleViewport() {
@@ -519,7 +525,7 @@ function focusComposer() {
 }
 watch([showEmoji, voiceMode], () => {
   const anchor = captureScrollState();
-  if (anchor?.wasBottom) void nextTick(() => {
+  if (anchor?.wasBottom && !viewingDay.value) void nextTick(() => {
     if (box.value) box.value.scrollTop = box.value.scrollHeight;
   });
   scheduleViewport();
@@ -548,7 +554,7 @@ async function send(kind="text", body=text.value, file?:File, duration_ms?:numbe
   if(kind==="text"){ if(!body.trim()) return; if(text.value===body) text.value=""; }
   showEmoji.value=false;
   if(!(await deliver(snap))){ if(!stopped){ failed.value.push(snap); home.toast("没发出去，点重试"); } }
-  else if(!stopped) void load();
+  else if(!stopped){ if(viewingDay.value) void backToLatest(); else void load(); }
 }
 async function retry(i:number){
   const snap=failed.value[i]; if(!snap) return;
@@ -571,12 +577,11 @@ async function recDown(e:PointerEvent){
     stream=recSession.settle(session,got);
     if(!stream||stopped||!voiceMode.value){ releaseMic(); return; }
     // Pick a supported container explicitly (same order as
-    // Recorder.vue): rec.mimeType can be empty, and guessing mp4 for
-    // a WebM recording makes the server reject the voice.
-    const mime=["audio/mp4","audio/webm","audio/ogg"]
+    // Recorder.vue), then verify real header bytes on stop.
+    const pref=["audio/mp4","audio/webm","audio/ogg"]
       .find(m=>MediaRecorder.isTypeSupported(m));
-    if(!mime) throw Error();
-    chunks=[]; rec=new MediaRecorder(stream,{mimeType:mime});
+    chunks=[];
+    rec=pref?new MediaRecorder(stream,{mimeType:pref}):new MediaRecorder(stream);
     rec.ondataavailable=(ev)=>chunks.push(ev.data);
     rec.onstart=()=>{
       // Timing starts only when the recorder truly starts: permission
@@ -587,9 +592,18 @@ async function recDown(e:PointerEvent){
     rec.onstop=()=>{
       clearTimeout(recTimer); releaseMic(); rec=null; recording.value=false;
       const durationMs=voiceTimer.freeze(performance.now()) ?? undefined;
-      if(!recCancelled&&chunks.length)
-        void send("voice","",new File(chunks,"v",{type:mime}),durationMs);
-      chunks=[];
+      const parts=chunks; chunks=[];
+      if(recCancelled||!parts.length) return;
+      void (async()=>{
+        const raw=new Blob(parts);
+        const h=new Uint8Array(await raw.slice(0,12).arrayBuffer());
+        const webm=h[0]===0x1a&&h[1]===0x45&&h[2]===0xdf&&h[3]===0xa3;
+        const mp4=String.fromCharCode(h[4],h[5],h[6],h[7])==="ftyp";
+        const fallback=(raw.type||pref||"").split(";")[0];
+        const mime=webm?"audio/webm":mp4?"audio/mp4":(fallback==="audio/webm"||fallback==="audio/mp4"?fallback:"audio/webm");
+        if(stopped) return;
+        await send("voice","",new File([raw],"v",{type:mime}),durationMs);
+      })();
     };
     rec.start();
   }catch{ releaseMic(); home.toast("麦克风没打开，检查权限"); }
@@ -660,9 +674,197 @@ const fmt = (t: number) => {
   if (diff === 1) return `昨天 ${hm}`;
   return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
 };
+const fmtClock = (t: number) => new Date(t * 1000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
 const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].created > 300;
 // Visual grouping only: same sender with no time divider between rows.
 const isCont = (i: number) => i > 0 && !gap(i) && msgs.value[i].uid === msgs.value[i-1].uid;
+
+// --- Find chat history by day (Beijing date, matching server zone) ---
+function beijingToday() { return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10); }
+const todayStr = beijingToday();
+const showSearch = ref(false);
+const findTab = ref<"day" | "image">("day");
+const imgItems = ref<Msg[]>([]);
+const imgHasMore = ref(false);
+const imgBusy = ref(false);
+const imgGroups = computed(() => {
+  const map = new Map<string, Msg[]>();
+  const sorted = [...imgItems.value].sort((a, b) => b.created - a.created || b.id - a.id);
+  for (const m of sorted) {
+    const day = dayOf(m.created);
+    const list = map.get(day);
+    if (list) list.push(m);
+    else map.set(day, [m]);
+  }
+  return [...map.entries()].map(([day, items]) => ({ day, items }));
+});
+async function loadImages(append = false) {
+  if (imgBusy.value || stopped) return;
+  imgBusy.value = true;
+  try {
+    const last = append ? imgItems.value[imgItems.value.length - 1] : null;
+    const before = last ? `&before=${last.created}&before_id=${last.id}` : "";
+    const r = await fetch(`/api/chat/images?limit=90${before}`, { credentials: "include" });
+    if (!r.ok || stopped) return;
+    const data = await r.json();
+    if (stopped) return;
+    const list: Msg[] = data.messages || [];
+    imgItems.value = append ? [...imgItems.value, ...list] : list;
+    imgHasMore.value = !!data.has_more;
+  } catch {} finally { imgBusy.value = false; }
+}
+function switchFindTab(t: "day" | "image") {
+  findTab.value = t;
+  if (t === "image") void loadImages(false);
+  else void loadDays();
+}
+const dayList = ref<{ day: string; count: number }[]>([]);
+const chatDaySet = computed(() => new Set(dayList.value.map((d) => d.day)));
+const calBgs = ["spring", "summer", "autumn", "winter"];
+const seasonOf = () => calBgs[Math.floor(((new Date().getMonth() + 1) % 12) / 3)];
+const calBg = ref(localStorage.getItem("cal-bg") || seasonOf());
+const setCalBg = (b: string) => { calBg.value = b; localStorage.setItem("cal-bg", b); };
+const calMonth = ref(todayStr.slice(0, 7));
+const viewingDay = ref("");
+const dayMore = ref(false);
+const dayBusy = ref(false);
+async function loadDays() {
+  try {
+    const r = await fetch("/api/chat/days", { credentials: "include" });
+    if (r.ok && !stopped) dayList.value = (await r.json()).days || [];
+  } catch {}
+}
+function toggleSearch() {
+  showSearch.value = !showSearch.value;
+  if (showSearch.value) {
+    showThemes.value && closeThemes(false);
+    calMonth.value = (viewingDay.value || todayStr).slice(0, 7);
+    void loadDays();
+  } else void nextTick(() => { void markRead(); });
+}
+function shiftCalMonth(n: number) {
+  calMonth.value = shift(calMonth.value + "-01", n).slice(0, 7);
+}
+function pickCalDay(d: string) {
+  if (!d || d > todayStr) return;
+  void jumpDay(d);
+}
+async function jumpDay(dayStr: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayStr) || dayBusy.value) return;
+  dayBusy.value = true;
+  try {
+    const r = await fetch(`/api/chat?day=${encodeURIComponent(dayStr)}&limit=50`, { credentials: "include" });
+    if (!r.ok || stopped) { if (!stopped) home.toast("没查到，稍后再试"); return; }
+    const data = await r.json();
+    if (stopped) return;
+    viewingDay.value = dayStr;
+    showSearch.value = false;
+    openTimeId.value = 0;
+    syncState.applyDay(data.messages || [], !!data.has_more);
+    dayMore.value = !!data.day_more;
+    publish();
+    await nextTick();
+    if (box.value) box.value.scrollTop = 0;
+  } catch { if (!stopped) home.toast("网络不好，稍后再试"); }
+  finally { dayBusy.value = false; }
+}
+function shiftDay(n: number) {
+  const base = viewingDay.value || todayStr;
+  const next = new Date(Date.parse(base + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+  void jumpDay(next);
+}
+async function loadDayMore() {
+  if (loading || stopped || !viewingDay.value || !dayMore.value || !msgs.value.length) return;
+  const day = viewingDay.value;
+  loading = true;
+  try {
+    const r = await fetch(`/api/chat?day=${encodeURIComponent(day)}&after=${msgs.value[msgs.value.length - 1].id}&limit=50`, { credentials: "include" });
+    if (!r.ok || stopped || viewingDay.value !== day) return;
+    const data = await r.json();
+    if (stopped || viewingDay.value !== day) return;
+    syncState.applyMore(data.messages || []);
+    dayMore.value = !!data.day_more;
+    publish();
+  } catch {} finally { loading = false; }
+}
+async function backToLatest() {
+  if (dayBusy.value) return;
+  dayBusy.value = true;
+  try {
+    const r = await fetch("/api/chat?limit=50", { credentials: "include" });
+    if (!r.ok || stopped) return;
+    const data = await r.json();
+    if (stopped) return;
+    viewingDay.value = "";
+    dayMore.value = false;
+    openTimeId.value = 0;
+    syncState.reset();
+    syncState.applyInitial(data.messages || [], !!data.has_more);
+    initialized = true;
+    publish();
+    newBelow.value = 0;
+    await scroll();
+    await markRead();
+  } catch {} finally { dayBusy.value = false; }
+}
+
+// --- Swipe a message right to peek its send time; tap/scroll/swipe back hides it ---
+const SWIPE_W = 84;
+const openTimeId = ref(0);
+const dragId = ref(0);
+const dragX = ref(0);
+let sx = 0, sy = 0, sId = 0, sBase = 0, sMode: "" | "swipe" | "other" = "", suppressClick = false;
+function rowOffset(id: number) {
+  if (dragId.value === id) return dragX.value;
+  return openTimeId.value === id ? SWIPE_W : 0;
+}
+function trackX(id: number) { return rowOffset(id) - SWIPE_W; }
+function swDown(e: PointerEvent, id: number) {
+  if (e.button !== undefined && e.button !== 0) return;
+  sx = e.clientX; sy = e.clientY; sId = id; sMode = "";
+  sBase = openTimeId.value === id ? SWIPE_W : 0;
+  dragId.value = 0; dragX.value = 0;
+}
+function swMove(e: PointerEvent, id: number) {
+  if (sId !== id || sMode === "other") return;
+  const dx = e.clientX - sx, dy = e.clientY - sy;
+  if (!sMode) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    sMode = Math.abs(dx) > Math.abs(dy) ? "swipe" : "other";
+    if (sMode !== "swipe") return;
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+  }
+  openTimeId.value = 0;
+  dragId.value = id;
+  dragX.value = Math.max(0, Math.min(SWIPE_W + 12, sBase + dx));
+}
+function swUp(e: PointerEvent, id: number) {
+  if (sId !== id) return;
+  if (sMode === "swipe") {
+    openTimeId.value = (sBase + (e.clientX - sx)) >= SWIPE_W / 2 ? id : 0;
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 120);
+  }
+  sId = 0; sMode = ""; dragId.value = 0; dragX.value = 0;
+}
+function swCancel(id: number) {
+  if (sId !== id) return;
+  sId = 0; sMode = ""; dragId.value = 0; dragX.value = 0;
+}
+function rowClickCap(e: MouseEvent, _id: number) {
+  if (suppressClick) {
+    suppressClick = false;
+    e.stopPropagation();
+    e.preventDefault();
+    return;
+  }
+  if (openTimeId.value) {
+    openTimeId.value = 0;
+    e.stopPropagation();
+    e.preventDefault();
+  }
+}
+function msgsClick() { if (openTimeId.value) openTimeId.value = 0; }
 onMounted(() => {
   void load(true);
   timer = window.setInterval(()=>{ if(!document.hidden) void load(); }, 3000);
@@ -711,30 +913,87 @@ function emitExit(){ emit("exit"); }
     <header class="chat-top">
       <button type="button" class="chat-back" aria-label="返回" @click="$emit('exit')"><span class="chat-back-inner" aria-hidden="true">‹</span></button>
       <button ref="capsuleBtn" type="button" class="capsule" aria-haspopup="dialog" :aria-expanded="showThemes" @click="openThemes" :aria-label="`${peer?.name || ''}，切换外观`" :title="peer?.name || ''">
-        <span class="capsule-inner"><b class="capsule-name">{{ peer?.name }}</b></span>
+        <span class="capsule-inner"><b class="capsule-name">{{ peer?.name }}</b><small v-if="viewingDay">{{ viewingDay.slice(5) }} 按天查看</small></span>
       </button>
-      <span class="chat-top-spacer" aria-hidden="true"><span class="moon"></span></span>
+      <div class="chat-top-right"><span class="moon" aria-hidden="true"></span><button type="button" class="search-btn" aria-label="查找聊天记录" :aria-expanded="showSearch" @click="toggleSearch"><span class="search-btn-inner" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21" /></svg></span></button></div>
     </header>
-    <div ref="box" class="msgs" @scroll="onScroll" @wheel.passive="cancelRestore" @touchmove.passive="cancelRestore">
-      <template v-for="(m, i) in msgs" :key="m.id">
-        <p v-if="gap(i)" class="time">{{ fmt(m.created) }}</p>
-        <div class="row" :data-id="m.id" :data-kind="m.kind" :class="{ mine: m.uid === s.me, cont: isCont(i), 'group-first': !isCont(i) }">
-          <img class="avatar" :src="stickerUrl(m.uid === 1 ? 'bear-idle' : 'bunny-idle')" alt="" />
-          <div class="msg-col">
-          <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image', voice: m.kind === 'voice', text: m.kind === 'text' }">
-            <span class="tape" aria-hidden="true"></span>
-            <img v-if="m.kind === 'sticker'" :src="stickerUrl(m.body)" alt="贴纸" />
-            <img v-else-if="m.kind === 'image'" :src="`/api/chat/${m.id}/media`" alt="图片" loading="lazy" @click="preview = m.id" />
-            <button v-else-if="m.kind === 'voice'" class="voice-btn" :style="{ width: voiceWidth(m.duration_ms) + 'px' }" :aria-label="voiceAria(m)" @click="playVoice(m.id)">
-              <span class="voice-icon" aria-hidden="true">{{ playingId===m.id ? "■" : "▶" }}</span>
-              <span class="wave" aria-hidden="true"><i v-for="(h, bi) in voiceBars(m.duration_ms)" :key="bi" :class="{ played: playingId===m.id && bi < playProgress * voiceBars(m.duration_ms).length }" :style="{ height: h + 'px' }"></i></span>
-              <span class="voice-sec">{{ voiceLabel(m.duration_ms) }}</span>
+    <div v-if="showSearch" class="chat-cal-wrap" role="region" aria-label="查找聊天记录">
+      <div class="find-tabs">
+        <button :class="{ on: findTab === 'day' }" @click="switchFindTab('day')">按日期</button>
+        <button :class="{ on: findTab === 'image' }" @click="switchFindTab('image')">按图片</button>
+        <button class="find-close" @click="showSearch=false">收起</button>
+      </div>
+      <section v-if="findTab === 'day'" class="calendar chat-cal" :class="'cal-' + calBg">
+        <div class="rings" aria-hidden="true"><i v-for="n in 8" :key="n" /></div>
+        <div class="between">
+          <button aria-label="上个月" @click="shiftCalMonth(-1)"><Sketch name="返回" /></button>
+          <b>{{ calMonth.replace("-", " 年 ") }} 月</b>
+          <button aria-label="下个月" :disabled="calMonth >= todayStr.slice(0, 7)" @click="shiftCalMonth(1)"><Sketch name="前进" /></button>
+        </div>
+        <div class="cal-dots"><button v-for="b in calBgs" :key="b" :class="{ on: calBg === b }" :aria-label="b" @click="setCalBg(b)"></button></div>
+        <div class="grid">
+          <small v-for="w in '一二三四五六日'" :key="w">{{ w }}</small>
+          <button v-for="(d, i) in grid(calMonth)" :key="i" :disabled="!d || d > todayStr"
+            :class="{ selected: !!d && d === (viewingDay || todayStr) }" :aria-pressed="!!d && d === (viewingDay || todayStr)" :aria-label="d || undefined"
+            @click="pickCalDay(d)">
+            {{ d ? Number(d.slice(-2)) : "" }}
+            <span v-if="d"><i v-if="chatDaySet.has(d)" class="dot4" /></span>
+          </button>
+        </div>
+        <div class="chat-cal-legend">
+          <small><i class="dot4" />有聊天记录</small>
+          <button class="cal-today-btn" :disabled="dayBusy" @click="pickCalDay(todayStr)">回到今天</button>
+        </div>
+      </section>
+      <div v-else class="img-find">
+        <div v-if="!imgGroups.length && !imgBusy" class="img-empty">还没有发过图片，发一张试试吧</div>
+        <div v-for="g in imgGroups" :key="g.day" class="img-group">
+          <div class="ig-head" @click="jumpDay(g.day)"><b>{{ g.day }}</b><span>{{ g.items.length }} 张 ›</span></div>
+          <div class="ig-grid">
+            <button v-for="m in g.items" :key="m.id" @click="preview = m.id">
+              <img :src="`/api/chat/${m.id}/media`" :alt="g.day + ' 的图片'" loading="lazy" />
             </button>
-            <span v-else>{{ m.body }}</span>
-          </div>
           </div>
         </div>
-</template>
+        <button v-if="imgHasMore" class="ig-more" :disabled="imgBusy" @click="loadImages(true)">{{ imgBusy ? "加载中…" : "加载更早的图片" }}</button>
+        <p v-else-if="imgGroups.length" class="ig-end">已经到底啦 · 点日期可查看当天聊天</p>
+      </div>
+    </div>
+    <div v-if="viewingDay" class="day-bar">
+      <button @click="shiftDay(-1)">‹ 前一天</button>
+      <b>{{ viewingDay }}</b>
+      <button :disabled="viewingDay >= todayStr" @click="shiftDay(1)">后一天 ›</button>
+      <button class="ds-latest" @click="backToLatest">回到最新</button>
+    </div>
+    <div ref="box" class="msgs" :class="{ 'msgs-sub': viewingDay }" @scroll="onScroll" @wheel.passive="cancelRestore" @touchmove.passive="cancelRestore" @click="msgsClick">
+      <template v-for="(m, i) in msgs" :key="m.id">
+        <p v-if="gap(i)" class="time">{{ fmt(m.created) }}</p>
+        <div class="swipe-item" :class="{ 'group-first': !isCont(i) }">
+          <div class="swipe-track" :class="{ dragging: dragId === m.id }" :style="{ transform: `translateX(${trackX(m.id)}px)` }"
+            @pointerdown="swDown($event, m.id)" @pointermove="swMove($event, m.id)" @pointerup="swUp($event, m.id)" @pointercancel="swCancel(m.id)"
+            @click.capture="rowClickCap($event, m.id)">
+            <span class="swipe-time">{{ fmtClock(m.created) }}</span>
+            <div class="row" :data-id="m.id" :data-kind="m.kind" :class="{ mine: m.uid === s.me, cont: isCont(i), 'group-first': !isCont(i) }">
+              <img class="avatar" :src="stickerUrl(m.uid === 1 ? 'bear-idle' : 'bunny-idle')" alt="" />
+              <div class="msg-col">
+              <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image', voice: m.kind === 'voice', text: m.kind === 'text' }">
+                <span class="tape" aria-hidden="true"></span>
+                <img v-if="m.kind === 'sticker'" :src="stickerUrl(m.body)" alt="贴纸" />
+                <img v-else-if="m.kind === 'image'" :src="`/api/chat/${m.id}/media`" alt="图片" loading="lazy" @click="preview = m.id" />
+                <button v-else-if="m.kind === 'voice'" class="voice-btn" :style="{ width: voiceWidth(m.duration_ms) + 'px' }" :aria-label="voiceAria(m)" @click="playVoice(m.id)">
+                  <span class="voice-icon" aria-hidden="true">{{ playingId===m.id ? "■" : "▶" }}</span>
+                  <span class="wave" aria-hidden="true"><i v-for="(h, bi) in voiceBars(m.duration_ms)" :key="bi" :class="{ played: playingId===m.id && bi < playProgress * voiceBars(m.duration_ms).length }" :style="{ height: h + 'px' }"></i></span>
+                  <span class="voice-sec">{{ voiceLabel(m.duration_ms) }}</span>
+                </button>
+                <span v-else>{{ m.body }}</span>
+              </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+      <p v-if="viewingDay && !msgs.length" class="empty-day">{{ dayBusy ? "查找中…" : "这一天没有聊天记录" }}</p>
+      <p v-if="viewingDay && dayMore" class="more-hint" @click="loadDayMore">往下翻还有当天后续消息，点此继续加载</p>
     </div>
     <button v-if="newBelow" class="new-below" @click="jumpLatest">{{ newBelow }} 条新消息 ↓</button>
     <div v-if="failed.length" class="failed"><span>有消息没发出去</span><button v-for="(f,i) in failed" :key="f.id" @click="retry(i)">重试{{ failed.length>1 ? i+1 : "" }}</button></div>
@@ -777,19 +1036,62 @@ function emitExit(){ emit("exit"); }
 .chat{position:fixed;inset:0;z-index:40;height:100dvh;padding-bottom:0;box-sizing:border-box;background:#fcf0dd;display:flex;flex-direction:column;color:#6b4f3a;--chat-col-pad:max(20px,calc((100% - 820px)/2 + 20px))}
 /* Floating top controls: the transparent container never takes
    gestures, so messages show and scroll beside the capsule; only the
-   back button and the capsule itself are touchable (>=44px targets,
-   38px visuals, clear of the safe area). */
-.chat-top{position:absolute;top:0;left:0;right:0;z-index:6;pointer-events:none;background:transparent;border:0;display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;box-sizing:border-box;padding:calc(8px + env(safe-area-inset-top)) var(--chat-col-pad) 0}
+   back button, search button and the capsule itself are touchable. */
+.chat-top{position:absolute;top:0;left:0;right:0;z-index:6;pointer-events:none;background:transparent;border:0;display:grid;grid-template-columns:44px minmax(0,1fr) 76px;align-items:center;box-sizing:border-box;padding:calc(8px + env(safe-area-inset-top)) var(--chat-col-pad) 0}
 .chat-back{pointer-events:auto;width:44px;height:44px;padding:0;background:none;border:0;display:grid;place-items:center;color:#8a6a4f}
 .chat-back-inner{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:26px;line-height:1;background:rgba(255,250,242,.85);backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5);box-shadow:0 4px 14px rgba(140,90,40,.14)}
 .capsule{pointer-events:auto;justify-self:center;min-width:0;max-width:100%;min-height:44px;padding:3px 0;background:none;border:0;box-sizing:border-box;color:#6b4f3a}
 .capsule-inner{height:38px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 18px;border-radius:999px;background:rgba(255,250,242,.85);backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5);box-shadow:0 4px 14px rgba(140,90,40,.14)}
 .capsule-name{font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .capsule small{flex:none;color:#a98a6d;font-size:11px;white-space:nowrap}
+.chat-top-right{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-width:0}
+.search-btn{pointer-events:auto;width:44px;height:44px;padding:0;background:none;border:0;display:grid;place-items:center;color:var(--icon-ink,#8a6a4f)}
+.search-btn-inner{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--capsule-bg,rgba(255,250,242,.85));box-shadow:0 4px 14px rgba(140,90,40,.14);backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5)}
+.search-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 /* List runs full height under the controls; top padding lets the
    earliest message scroll completely clear of them. Wide screens:
    background spans full width, content sits in the 820px column. */
 .msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:max(var(--chat-top-clear,64px),calc(64px + env(safe-area-inset-top))) var(--chat-col-pad) 16px;box-sizing:border-box;scrollbar-width:none}.msgs::-webkit-scrollbar{display:none}
+.msgs.msgs-sub{padding-top:10px}
+.chat-cal-wrap{position:absolute;top:max(var(--chat-top-clear,64px),calc(60px + env(safe-area-inset-top)));left:0;right:0;z-index:10;max-height:calc(100% - 170px);overflow-y:auto;padding:2px 14px 10px;background:var(--panel-bg,#f7e8cf);color:var(--panel-ink,#6b4f3a);border-radius:0 0 20px 20px;box-shadow:0 12px 28px rgba(60,30,10,.18)}
+.find-tabs{display:flex;gap:8px;align-items:center;margin:8px 0 4px}
+.find-tabs button{border-radius:999px;padding:7px 16px;background:#fffaf2;border:1px solid #e8d5b8;color:#6b4f3a;font-size:13px;font-weight:700}
+.find-tabs button.on{background:var(--accent,#b94f40);color:#fff;border-color:var(--accent,#b94f40)}
+.find-tabs .find-close{margin-left:auto;background:none;border-color:transparent;color:#a98a6d;padding:6px 8px}
+.img-find{background:#fff5e6 url("./art/paper.png") repeat;background-size:110px auto;border-radius:20px;border:1px solid rgba(140,90,40,.12);box-shadow:0 6px 20px rgba(140,90,40,.1);padding:12px 14px;margin:8px 0 4px}
+.img-empty{text-align:center;color:#b39a7d;font-size:13px;padding:32px 0}
+.img-group{margin-bottom:14px}
+.ig-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px;color:#6b4f3a}
+.ig-head b{font-size:14px}.ig-head span{font-size:12px;color:#a98a6d}
+.ig-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ig-grid button{aspect-ratio:1;border-radius:12px;overflow:hidden;background:#efe2cc;border:0;padding:0}
+.ig-grid img{width:100%;height:100%;object-fit:cover;display:block}
+.ig-more{display:block;margin:4px auto 6px;border-radius:999px;padding:8px 20px;background:#fffaf2;border:1px solid #e8d5b8;color:#6b4f3a;font-size:13px;font-weight:700}
+.ig-end{text-align:center;color:#b39a7d;font-size:11px;margin:4px 0 2px}
+.chat-cal{padding:16px;margin:8px 0 4px;border-radius:20px;overflow:visible;border:1px solid rgba(140,90,40,.12);box-shadow:0 6px 20px rgba(140,90,40,.1);background:#fff5e6 url("./art/paper.png") repeat;background-size:110px auto;color:#6b4f3a}
+.chat-cal .between{margin:0 0 10px;min-height:56px;background-size:cover!important;background-position:center 30%!important;border-radius:12px}
+.chat-cal.cal-spring .between{background-image:url("./art/cal-spring.jpg")!important}
+.chat-cal.cal-summer .between{background-image:url("./art/picnic-watercolor.jpg")!important}
+.chat-cal.cal-autumn .between{background-image:url("./art/rooms/autumn.jpg")!important}
+.chat-cal.cal-winter .between{background-image:url("./art/cal-winter.jpg")!important}
+.chat-cal .between b{background:#fff7e7ed;border-radius:999px;padding:4px 16px;font-size:15px;font-weight:700;transform:none}
+.chat-cal .grid{margin:0 0 6px;gap:4px}
+.chat-cal .grid button{min-height:40px;font-size:15px;font-weight:400;color:#5a4030}
+.chat-cal .grid button.selected{color:#862915;font-weight:800}
+.chat-cal .grid small{border-bottom:1px solid rgba(140,90,40,.14);padding-bottom:6px}
+.chat-cal-legend{display:flex;align-items:center;gap:8px;margin:0;padding-top:10px;border-top:1px dashed #d8af88;font-size:12px;color:#8a6a4f}
+.chat-cal-legend small{display:flex;align-items:center;gap:6px;flex:1;font-size:12px;color:#8a6a4f}
+.chat-cal-legend small .dot4{width:6px;height:6px;border-radius:50%;background:#5b8def;display:inline-block}
+.chat-cal-legend button{border-radius:999px;padding:6px 12px;background:#fffaf2;border:1px solid #e8d5b8;color:#6b4f3a;font-size:12px;font-weight:700}
+.chat-cal-legend .cal-today-btn{background:#b94f40;color:#fff;border-color:#b94f40}
+.day-bar{flex:none;margin-top:max(var(--chat-top-clear,64px),calc(60px + env(safe-area-inset-top)));display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 14px;background:var(--panel-bg,#fff3df);border-bottom:1px solid rgba(140,90,40,.1);position:relative;z-index:4}.day-bar b{font-size:13px;color:var(--panel-ink,#6b4f3a)}
+.day-bar button{border:0;background:#fffaf2;color:#8a5a2b;border-radius:999px;padding:5px 9px;font-size:12px;font-weight:700}.day-bar button:disabled{opacity:.4}.day-bar .ds-latest{background:var(--accent,#b94f40);color:#fff}
+.swipe-item{overflow:hidden;margin:5px 0;border-radius:20px}
+.swipe-item.group-first{margin-top:18px}
+.swipe-track{display:flex;align-items:center;width:calc(100% + 84px);transition:transform .22s ease;touch-action:pan-y;user-select:none;-webkit-user-select:none}.swipe-track.dragging{transition:none}
+.swipe-time{width:84px;flex:none;text-align:center;font-size:12px;font-weight:700;color:var(--time-ink,#a98a6d);pointer-events:none}
+.swipe-item .row{margin:0;flex:1;min-width:0}
+.empty-day{text-align:center;color:#b39a7d;margin-top:40px;font-size:14px}.more-hint{text-align:center;color:#a98a6d;font-size:12px;margin:8px 0}
 .time{text-align:center;color:#b39a7d;font-size:11px;margin:16px 0}
 .row{display:flex;gap:10px;margin:12px 0;align-items:flex-start}.row.mine{flex-direction:row-reverse}
 .avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#fffaf2;box-shadow:0 4px 12px rgba(140,90,40,.14)}

@@ -423,22 +423,73 @@ def register(app, auth, now, zone, clean_photo):
         return read, unread
 
     @app.get("/api/chat")
-    def chat_list(after: int = 0, before: int = 0, limit: int = 50, user=auth):
+    def chat_list(after: int = 0, before: int = 0, limit: int = 50,
+                  day: str = "", user=auth):
         db, u = user
         limit = max(1, min(limit, 100))
-        if before:
+        bounds = None
+        if day:
+            try:
+                d = datetime.strptime(day, "%Y-%m-%d")
+                require(d.strftime("%Y-%m-%d") == day, "日期格式无效")
+            except ValueError:
+                require(False, "日期格式无效")
+            start = int(datetime(d.year, d.month, d.day, tzinfo=zone).timestamp())
+            bounds = (start, start + 86400)
+        if bounds:
+            start, end = bounds
+            if before:
+                rows = db.execute(
+                    "SELECT id,uid,kind,body,created,duration_ms FROM chat_messages "
+                    "WHERE id<? AND created>=? AND created<? ORDER BY id DESC LIMIT ?",
+                    (before, start, end, limit + 1),
+                ).fetchall()[::-1]
+                has_more = len(rows) > limit
+                rows = rows[-limit:] if has_more else rows
+                day_more = False
+            elif after:
+                rows = db.execute(
+                    "SELECT id,uid,kind,body,created,duration_ms FROM chat_messages "
+                    "WHERE id>? AND created>=? AND created<? ORDER BY id LIMIT ?",
+                    (after, start, end, limit + 1),
+                ).fetchall()
+                day_more = len(rows) > limit
+                rows = rows[:limit]
+                has_more = False
+            else:  # start of the requested day, ascending
+                rows = db.execute(
+                    "SELECT id,uid,kind,body,created,duration_ms FROM chat_messages "
+                    "WHERE created>=? AND created<? ORDER BY id LIMIT ?",
+                    (start, end, limit + 1),
+                ).fetchall()
+                day_more = len(rows) > limit
+                rows = rows[:limit]
+                # has_more = earlier history exists, so upward scroll can continue
+                if rows:
+                    has_more = bool(db.execute(
+                        "SELECT 1 FROM chat_messages WHERE id<? LIMIT 1",
+                        (rows[0]["id"],),
+                    ).fetchone())
+                else:
+                    has_more = bool(db.execute(
+                        "SELECT 1 FROM chat_messages WHERE created<? LIMIT 1",
+                        (start,),
+                    ).fetchone())
+        elif before:
             rows = db.execute(
                 "SELECT id,uid,kind,body,created,duration_ms FROM chat_messages WHERE id<? ORDER BY id DESC LIMIT ?",
                 (before, limit + 1),
             ).fetchall()[::-1]
             has_more = len(rows) > limit
             rows = rows[-limit:] if has_more else rows
+            day_more = False
         elif after:
             rows = db.execute(
                 "SELECT id,uid,kind,body,created,duration_ms FROM chat_messages WHERE id>? ORDER BY id LIMIT ?",
                 (after, limit),
             ).fetchall()
             has_more = False
+            day_more = False
         else:  # first screen: latest page, not the oldest 200
             rows = db.execute(
                 "SELECT id,uid,kind,body,created,duration_ms FROM chat_messages ORDER BY id DESC LIMIT ?",
@@ -446,9 +497,42 @@ def register(app, auth, now, zone, clean_photo):
             ).fetchall()[::-1]
             has_more = len(rows) > limit
             rows = rows[-limit:] if has_more else rows
+            day_more = False
         read, unread = chat_meta(db, u)
         return {"messages": [dict(r) for r in rows], "read": read,
-                "unread": unread, "has_more": has_more}
+                "unread": unread, "has_more": has_more, "day_more": day_more}
+
+    @app.get("/api/chat/days")
+    def chat_days(user=auth):
+        db, _ = user
+        off = int(zone.utcoffset(None).total_seconds())
+        tz_mod = f"{'+' if off >= 0 else '-'}{abs(off)//3600:02d}:{abs(off)%3600//60:02d}"
+        rows = db.execute(
+            "SELECT date(created, 'unixepoch', ?) AS day, count(*) AS count "
+            "FROM chat_messages GROUP BY day ORDER BY day DESC LIMIT 2000",
+            (tz_mod,),
+        ).fetchall()
+        return {"days": [dict(r) for r in rows]}
+
+    @app.get("/api/chat/images")
+    def chat_images(before: int = 0, before_id: int = 0, limit: int = 90, user=auth):
+        db, _ = user
+        limit = max(1, min(limit, 200))
+        if before:
+            rows = db.execute(
+                "SELECT id,uid,kind,body,created FROM chat_messages "
+                "WHERE kind='image' AND (created<? OR (created=? AND id<?)) "
+                "ORDER BY created DESC, id DESC LIMIT ?",
+                (before, before, before_id, limit + 1),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT id,uid,kind,body,created FROM chat_messages "
+                "WHERE kind='image' ORDER BY created DESC, id DESC LIMIT ?",
+                (limit + 1,),
+            ).fetchall()
+        has_more = len(rows) > limit
+        return {"messages": [dict(r) for r in rows[:limit]], "has_more": has_more}
 
     @app.put("/api/chat/theme")
     def chat_theme(data: dict, user=auth):

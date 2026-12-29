@@ -57,6 +57,25 @@ export class ChatSync {
     msg.duration_ms = durationMs;
     return true;
   }
+  // Append more rows inside an already open day without touching historyHasMore.
+  applyMore(list: ChatMsg[]): ChatMsg[] {
+    return this.merge(list);
+  }
+  // Jump to a specific day: replace visible rows, keep syncCursor/readUpTo intact.
+  applyDay(list: ChatMsg[], hasMore: boolean): ChatMsg[] {
+    const uniq = new Map<number, ChatMsg>();
+    for (const m of list) uniq.set(m.id, m);
+    this.msgs = [...uniq.values()].sort((a, b) => a.id - b.id);
+    this.historyCursor = this.msgs.length ? this.msgs[0].id : 0;
+    this.historyHasMore = hasMore;
+    return list;
+  }
+  // Clear visible rows before loading the latest page again; keep cursors monotonic.
+  reset(): void {
+    this.msgs = [];
+    this.historyHasMore = false;
+    this.historyCursor = 0;
+  }
   // Only messages actually on screen (contiguous from syncCursor down
   // is guaranteed by polling) may be marked read.
   // Cap a DOM-visible id by the contiguous sync position: an own
