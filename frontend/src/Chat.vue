@@ -44,11 +44,20 @@ function visibleMaxId() {
   const el = box.value;
   if (!el || !el.isConnected || !msgs.value.length) return 0;
   const view = el.getBoundingClientRect();
+  // Floating back/capsule controls overlay the list top: a short row
+  // sitting wholly behind one of them is not actually seen, even
+  // though its rect intersects the list. Rows beside the controls or
+  // extending below them still count.
+  const controls = [...el.parentElement?.querySelectorAll<HTMLElement>(".chat-back,.capsule") || []]
+    .map((c) => c.getBoundingClientRect());
   let max = 0;
   for (const row of el.querySelectorAll<HTMLElement>(".row[data-id]")) {
     const r = row.getBoundingClientRect();
-    if (r.top < view.bottom && r.bottom > view.top)
-      max = Math.max(max, Number(row.dataset.id) || 0);
+    if (!(r.top < view.bottom && r.bottom > view.top)) continue;
+    const hidden = controls.some((c) =>
+      r.top >= c.top - 2 && r.bottom <= c.bottom + 2 &&
+      Math.min(r.right, c.right) - Math.max(r.left, c.left) > r.width / 2);
+    if (!hidden) max = Math.max(max, Number(row.dataset.id) || 0);
   }
   return max;
 }
@@ -283,7 +292,13 @@ defineEmits(["exit"]);
 </script>
 <template>
   <div ref="root" class="chat" :style="{ '--chat-reserve': reserve + 'px' }">
-    <header><button @click="$emit('exit')">‹</button><div><b>{{ peer?.name }}</b><small>{{ home.state?.users ? "我们的聊天" : "" }}</small></div><span></span></header>
+    <header class="chat-top">
+      <button type="button" class="chat-back" aria-label="返回" @click="$emit('exit')"><span class="chat-back-inner" aria-hidden="true">‹</span></button>
+      <button type="button" class="capsule" :aria-label="`${peer?.name || ''}，我们的聊天`" :title="peer?.name || ''">
+        <span class="capsule-inner"><b class="capsule-name">{{ peer?.name }}</b><small>我们的聊天</small></span>
+      </button>
+      <span class="chat-top-spacer" aria-hidden="true"></span>
+    </header>
     <div ref="box" class="msgs" @scroll="onScroll">
       <template v-for="(m, i) in msgs" :key="m.id">
         <p v-if="gap(i)" class="time">{{ fmt(m.created) }}</p>
@@ -319,10 +334,22 @@ defineEmits(["exit"]);
   </div>
 </template>
 <style scoped>
-.chat{position:fixed;inset:0;z-index:40;height:100dvh;padding-bottom:0;box-sizing:border-box;background:#fcf0dd;display:flex;flex-direction:column;color:#6b4f3a}
-header{flex:none;display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 20px 12px;background:rgba(255,250,242,.72);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);border-bottom:1px solid rgba(140,90,40,.08)}
-header button{font-size:28px;background:none;border:0;color:#8a6a4f}header div{flex:1;text-align:center;display:grid}header b{color:#6b4f3a;font-weight:800;font-size:17px}header small{color:#a98a6d;font-size:11px}
-.msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 20px;scrollbar-width:none}.msgs::-webkit-scrollbar{display:none}
+.chat{position:fixed;inset:0;z-index:40;height:100dvh;padding-bottom:0;box-sizing:border-box;background:#fcf0dd;display:flex;flex-direction:column;color:#6b4f3a;--chat-col-pad:max(20px,calc((100% - 820px)/2 + 20px))}
+/* Floating top controls: the transparent container never takes
+   gestures, so messages show and scroll beside the capsule; only the
+   back button and the capsule itself are touchable (>=44px targets,
+   38px visuals, clear of the safe area). */
+.chat-top{position:absolute;top:0;left:0;right:0;z-index:6;pointer-events:none;background:transparent;border:0;display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;box-sizing:border-box;padding:calc(8px + env(safe-area-inset-top)) var(--chat-col-pad) 0}
+.chat-back{pointer-events:auto;width:44px;height:44px;padding:0;background:none;border:0;display:grid;place-items:center;color:#8a6a4f}
+.chat-back-inner{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:26px;line-height:1;background:rgba(255,250,242,.85);backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5);box-shadow:0 4px 14px rgba(140,90,40,.14)}
+.capsule{pointer-events:auto;justify-self:center;min-width:0;max-width:100%;min-height:44px;padding:3px 0;background:none;border:0;box-sizing:border-box;color:#6b4f3a}
+.capsule-inner{height:38px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 18px;border-radius:999px;background:rgba(255,250,242,.85);backdrop-filter:blur(16px) saturate(1.5);-webkit-backdrop-filter:blur(16px) saturate(1.5);box-shadow:0 4px 14px rgba(140,90,40,.14)}
+.capsule-name{font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.capsule small{flex:none;color:#a98a6d;font-size:11px;white-space:nowrap}
+/* List runs full height under the controls; top padding lets the
+   earliest message scroll completely clear of them. Wide screens:
+   background spans full width, content sits in the 820px column. */
+.msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:calc(64px + env(safe-area-inset-top)) var(--chat-col-pad) 16px;box-sizing:border-box;scrollbar-width:none}.msgs::-webkit-scrollbar{display:none}
 .time{text-align:center;color:#b39a7d;font-size:11px;margin:16px 0}
 .row{display:flex;gap:10px;margin:12px 0;align-items:flex-start}.row.mine{flex-direction:row-reverse}
 .avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#fffaf2;box-shadow:0 4px 12px rgba(140,90,40,.14)}
@@ -330,10 +357,10 @@ header button{font-size:28px;background:none;border:0;color:#8a6a4f}header div{f
 .mine .bubble{background:linear-gradient(135deg,#f6c9b8,#eeb39e);color:#7a3b2e;border-bottom-right-radius:6px}
 .row:not(.mine) .bubble{border-bottom-left-radius:6px}
 .bubble.sticker,.bubble.media{background:none!important;padding:0;box-shadow:none}.bubble img{max-width:150px;border-radius:16px;display:block}
-.panel{flex:none;background:rgba(255,250,242,.85);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1px solid rgba(140,90,40,.08);padding:16px 20px}
+.panel{flex:none;background:rgba(255,250,242,.85);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1px solid rgba(140,90,40,.08);padding:16px var(--chat-col-pad)}
 .stickers{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stickers button{background:none;border:0}.stickers img{width:64px;height:64px;object-fit:contain}
 .plus{display:flex;gap:16px}.plus label,.plus button{background:#fffaf2;border:0;border-radius:20px;padding:16px 20px;font-size:14px;color:#6b4f3a;font-weight:600;box-shadow:0 6px 18px rgba(140,90,40,.10)}
-footer{flex:none;display:flex;gap:10px;align-items:center;padding:10px 16px calc(10px + var(--chat-reserve, 0px));background:rgba(255,250,242,.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);border-top:1px solid rgba(140,90,40,.08)}
+footer{flex:none;display:flex;gap:10px;align-items:center;padding:10px var(--chat-col-pad) calc(10px + var(--chat-reserve, 0px));background:rgba(255,250,242,.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);border-top:1px solid rgba(140,90,40,.08)}
 footer button{background:none;border:0;font-size:23px;color:#8a6a4f}
 footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;font-size:16px;background:#fffaf2;color:#6b4f3a;box-shadow:inset 0 0 0 1px rgba(140,90,40,.10);outline:none}
 .hold{flex:1;background:#fffaf2!important;border-radius:999px;padding:12px;font-size:15px!important;font-weight:700;color:#6b4f3a!important;box-shadow:inset 0 0 0 1px rgba(140,90,40,.10)}
@@ -344,5 +371,5 @@ footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;f
 .bubble.me *{color:#fff!important}
 .bubble.peer{background:#fffdf8!important;color:#4a3423!important;border:1px solid #e8d5b8}
 .chat-preview{position:fixed;inset:0;z-index:200;background:#000e;display:grid;place-items:center}.chat-preview img{max-width:100%;max-height:100%;object-fit:contain}
-.new-below{position:absolute;right:20px;bottom:150px;z-index:5;background:#b94f40;color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:800;box-shadow:0 6px 16px rgba(185,79,64,.35)}.failed{flex:none;display:flex;gap:10px;align-items:center;padding:8px 20px;color:#b94f40;font-size:13px}.failed button{background:#fffaf2;border:1px solid #e8b4a6;border-radius:999px;padding:5px 12px;color:#b94f40;font-weight:800}.hold{touch-action:none;user-select:none;-webkit-user-select:none}.voice-btn{background:none;border:0;font-size:16px;color:inherit;padding:4px 8px}
+.new-below{position:absolute;right:var(--chat-col-pad);bottom:150px;z-index:5;background:#b94f40;color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:800;box-shadow:0 6px 16px rgba(185,79,64,.35)}.failed{flex:none;display:flex;gap:10px;align-items:center;padding:8px var(--chat-col-pad);color:#b94f40;font-size:13px}.failed button{background:#fffaf2;border:1px solid #e8b4a6;border-radius:999px;padding:5px 12px;color:#b94f40;font-weight:800}.hold{touch-action:none;user-select:none;-webkit-user-select:none}.voice-btn{background:none;border:0;font-size:16px;color:inherit;padding:4px 8px}
 </style>

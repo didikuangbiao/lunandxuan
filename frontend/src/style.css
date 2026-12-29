@@ -1839,17 +1839,16 @@ nav .nav-icon { width: 24px; height: 24px; object-fit: contain; }
 
 /* chat shares paper, padding, type scale */
 .chat { background: var(--paper) !important; color: var(--ink); font-size: 15px; }
-.chat .msgs { padding: 16px var(--pad) !important; }
-.chat header { padding-left: var(--pad) !important; padding-right: var(--pad) !important; }
-.chat header b { font-size: 20px !important; font-weight: 800; }
-.chat header small { font-size: 12px !important; color: var(--ink-2) !important; }
+/* Floating capsule header + 820px column live in Chat.vue scoped CSS;
+   no global padding overrides here or they would re-block the sides. */
+.chat header b { font-weight: 800; }
+.chat header small { color: var(--ink-2) !important; }
 .chat .bubble { border-radius: var(--r-bubble) !important; font-size: 15px; line-height: 1.55; box-shadow: 0 4px 14px rgba(122, 82, 40, .10); }
 .chat .bubble.sticker, .chat .bubble.media { box-shadow: none !important; }
 .chat footer, .chat .bar, .chat .input-bar {
   background: rgba(255, 250, 242, .62) !important;
   backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
   border-top: 1px solid rgba(140, 90, 40, .08);
-  padding-left: var(--pad) !important; padding-right: var(--pad) !important;
 }
 .chat input[type="text"], .chat input:not([type]) { border-radius: 999px !important; font-size: 16px; }
 .chat .chat-icon { width: 30px; height: 30px; object-fit: contain; }
