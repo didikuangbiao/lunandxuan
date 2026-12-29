@@ -1,0 +1,9 @@
+# Merge with the project's Compose file when using the systemd timer.
+services:
+  backup:
+    profiles: ["maintenance"]
+    restart: "no"
+    network_mode: none
+    cpus: 0.40
+    mem_limit: 192m
+    command: ["python", "manage.py", "--help"]

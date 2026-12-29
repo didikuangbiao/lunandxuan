@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+exec 9>ops-lite/backup.lock
+flock -n 9
+cfg=${1:-compose.live.yaml}
+name=${2:-home-$(date -u +%Y%m%d-%H%M%S).enc}
+[[ $name =~ ^(home|pre-lite)-[0-9]{8}-[0-9]{6}\.enc$ && ! -e backups/$name ]]
+compose=(-f "$cfg")
+if [[ $cfg == compose.yaml ]]; then
+    compose+=(-f ops-lite/compose.maintenance.yaml)
+fi
+docker compose "${compose[@]}" run -T --rm --no-deps backup python - "$name" <<'PY'
+from pathlib import Path
+import os,sys,tempfile,manage
+key=bytes.fromhex(Path(os.environ["BACKUP_KEY_FILE"]).read_text().strip())
+folder=Path('/backups')
+target=folder/sys.argv[1]
+os.umask(0o077)
+partial=target.with_suffix('.checking')
+manage.backup(partial,key)
+with tempfile.TemporaryDirectory() as tmp:
+    manage.restore(partial,key,Path(tmp)/'verify.sqlite')
+partial.replace(target)
+print('Backup verified:',target.name)
+PY
+test -s "backups/$name"
+if [[ $name == home-* ]]; then
+  python3 - <<'PY'
+from pathlib import Path
+import re
+files=sorted((p for p in Path('backups').glob('home-*.enc') if re.fullmatch(r'home-\d{8}-\d{6}\.enc',p.name) and p.is_file() and not p.is_symlink()),reverse=True)
+days=set()
+for p in files:
+    days.add(p.name[5:13])
+    if len(days)>7: p.unlink()
+PY
+fi

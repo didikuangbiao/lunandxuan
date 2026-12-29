@@ -1,0 +1,14 @@
+[Unit]
+Description=Verified Tongyitian daily encrypted backup
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=2h
+StartLimitBurst=4
+[Service]
+Type=oneshot
+ExecStart=/opt/tongyitian/ops-lite/backup
+Restart=on-failure
+RestartSec=15min
+TimeoutStartSec=10min
+Nice=10
+UMask=0077
