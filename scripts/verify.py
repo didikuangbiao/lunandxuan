@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -6,16 +7,22 @@ import urllib.request
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
+os.environ.setdefault("PYTHON", sys.executable)
 
 
 def run(*args, cwd=root):
     subprocess.run(args, cwd=cwd, check=True)
 
 
+def run_pnpm(*args, cwd=root):
+    exe = (shutil.which("pnpm.cmd") if os.name == "nt" else None) or shutil.which("pnpm") or "pnpm"
+    run(exe, *args, cwd=cwd)
+
+
 if "--frontend-only" not in sys.argv:
     run(sys.executable, "-m", "unittest", "discover", "-s", "backend", "-v")
 for cmd in ["test", "build"]:
-    run("pnpm", "run", cmd, cwd=root / "frontend")
+    run_pnpm("run", cmd, cwd=root / "frontend")
 if "--browser" in sys.argv:
     server = subprocess.Popen(
         [sys.executable, "scripts/preview.py"],
@@ -41,7 +48,7 @@ if "--browser" in sys.argv:
         # runs last: it binds credentials, after which demo entry
         # no longer lands on the home nav.
         for suite in [
-            "flow", "room", "companions", "chat-read", "chat-layout", "chat-voice", "chat-theme", "skins", "doodles", "night", "accounts",
+            "flow", "room", "companions", "chat-read", "chat-layout", "chat-voice", "chat-theme", "skins", "doodles", "night", "chat-search", "accounts",
         ]:
             run("node", f"tests/{suite}.mjs", cwd=root / "frontend")
     finally:

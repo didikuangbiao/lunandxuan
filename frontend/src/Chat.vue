@@ -8,21 +8,28 @@ import { navReserve, keyboardOpen } from "./viewport";
 import { ChatSync } from "./chatSync";
 import { RecorderSession } from "./recorderSession";
 import { HistoryDurations, VoiceTimer, resolveDurationMs, voiceBars, voiceLabel, voiceSeconds, voiceWidth } from "./voiceDuration";
+import { buildChatForm, ChatSender, type Snap } from "./chatSend";
+import { beijingDay, mergeImagePage } from "./chatSearch";
 const home = useHome();
 const s = home.state!;
 const peer = s.users.find((u: any) => u.id !== s.me);
 type Msg = { id: number; uid: number; kind: string; body: string; created: number; duration_ms?: number | null };
+// Live latest chat and a specific historical day keep completely separate
+// ChatSync stores so sends/polls never mix rows or cursors between them.
 const syncState = new ChatSync();
+const daySync = new ChatSync();
 const msgs = ref<Msg[]>([]);
 const preview = ref(0);
 const hasMore = ref(false);
+const activeSync = () => viewingDay.value ? daySync : syncState;
 function publish(){
-  for (const m of syncState.msgs)
+  const src = activeSync();
+  for (const m of src.msgs)
     if (m.kind === "voice" && m.duration_ms == null) {
       const cached = historyDurations.cached(m.id);
       if (cached !== null) m.duration_ms = cached;
     }
-  msgs.value=[...syncState.msgs]; hasMore.value=syncState.historyHasMore;
+  msgs.value=[...src.msgs]; hasMore.value=src.historyHasMore;
   void nextTick(scanVoiceRows);
 }
 const newBelow = ref(0);
@@ -180,6 +187,7 @@ const box = ref<HTMLElement>();
 const stickers = ["bear-happy","bear-hug","bear-kiss","bear-dance","bunny-happy","bunny-hug","bunny-kiss","bunny-dance","bear-heart","bunny-heart","bear-thumb","bunny-thumb"];
 const stickerUrl = (n: string) => new URL(`./art/characters/${n}.png`, import.meta.url).href;
 let timer = 0;
+let dayTimer = 0;
 let loading = false;
 let stopped = false;
 let ctrl: AbortController | null = null; // in-flight list request
@@ -406,7 +414,7 @@ const historyDurations = new HistoryDurations(
     metadata: () => metadataDuration(id, signal),
     decode: () => decodeDuration(id, signal),
   }),
-  (id, ms) => { if (!stopped && syncState.setDuration(id, ms)) publish(); },
+  (id, ms) => { if (!stopped && activeSync().setDuration(id, ms)) publish(); },
 );
 let voiceObserver: IntersectionObserver | null = null;
 const observedRows = new WeakSet<Element>();
@@ -416,7 +424,7 @@ function scanVoiceRows() {
     for (const entry of entries) {
       const id = Number((entry.target as HTMLElement).dataset.id) || 0;
       if (!id) continue;
-      const msg = syncState.msgs.find((m) => m.id === id);
+      const msg = activeSync().msgs.find((m) => m.id === id);
       if (entry.isIntersecting && !document.hidden && msg?.duration_ms == null)
         historyDurations.enqueue(id);
       else historyDurations.cancelQueued(id); // offscreen: drop queued work
@@ -531,35 +539,94 @@ watch([showEmoji, voiceMode], () => {
   scheduleViewport();
 });
 function onVisible() {
+  refreshToday();
   if (document.visibilityState === "visible") scheduleViewport();
 }
 function onOrient() {
   maxVvHeight = 0; // re-baseline after rotation
   scheduleViewport();
 }
-type Snap={kind:string;body:string;file?:File;id:string;duration_ms?:number};
-async function deliver(snap:Snap):Promise<boolean>{
-  const fd=new FormData(); fd.append("kind",snap.kind); fd.append("body",snap.body);
-  fd.append("request_id",snap.id); if(snap.file) fd.append("file",snap.file);
-  if(snap.duration_ms) fd.append("duration_ms",String(snap.duration_ms));
-  try{
-    const r=await fetch("/api/chat",{method:"POST",credentials:"include",headers:{"X-Home":"1"},body:fd});
-    if(!r.ok) throw Error();
-    const msg=await r.json(); if(stopped) return true;
-    syncState.applySent(msg); publish(); void scroll(); return true;
-  }catch{ return false; }
+// Delivering (POST) never touches either message list directly: a sent message
+// only appears once the latest list refresh succeeds, keeping day history intact.
+const listRefreshNeeded = ref(false);
+const postedMsgs = new Map<string, Msg>();
+const sender = new ChatSender(async (snap) => {
+  try {
+    const r = await fetch("/api/chat", { method: "POST", credentials: "include",
+      headers: { "X-Home": "1" }, body: buildChatForm(snap) });
+    if (!r.ok) return false;
+    postedMsgs.set(snap.id, (await r.json()) as Msg);
+    return true;
+  } catch { return false; }
+});
+// Catch up live chat via contiguous incremental `after` sync: own message is
+// visible via applySent without moving syncCursor past unsynced peer messages.
+// On failure nothing in daySync/viewingDay is touched, so history stays intact.
+async function syncLatestNow(): Promise<boolean> {
+  try {
+    const limit = 50;
+    let batches = 0;
+    let list: Msg[] = [];
+    do {
+      const r = await fetch(`/api/chat?after=${syncState.syncCursor}&limit=${limit}`, { credentials: "include" });
+      if (!r.ok || stopped) return false;
+      const data = await r.json();
+      if (stopped) return false;
+      list = data.messages || [];
+      syncState.applyIncremental(list);
+    } while (list.length === limit && ++batches < 20);
+    viewingDay.value = "";
+    dayMore.value = false;
+    openTimeId.value = 0;
+    daySync.applyDay([], false);
+    initialized = true;
+    publish();
+    newBelow.value = 0;
+    await scroll();
+    await markRead();
+    return true;
+  } catch { return false; }
+}
+// Shared post-send / post-retry success handler (text, image, voice, sticker).
+async function attemptSnap(snap: Snap, isRetry: boolean) {
+  const res = await sender.submit(snap);
+  if (stopped || res === "busy") return;
+  if (res === "failed") {
+    if (!failed.value.some((f) => f.id === snap.id)) failed.value.push(snap);
+    home.toast(isRetry ? "还是没发出去，检查网络" : "没发出去，点重试");
+    return;
+  }
+  // POST already succeeded: remove from retry queue first so it can never re-POST.
+  failed.value = failed.value.filter((f) => f.id !== snap.id);
+  const own = postedMsgs.get(snap.id);
+  postedMsgs.delete(snap.id);
+  if (own) {
+    syncState.applySent(own); // visible in live store without jumping syncCursor
+    if (!viewingDay.value) publish();
+  }
+  const refreshed = await syncLatestNow();
+  if (stopped) return;
+  if (refreshed) listRefreshNeeded.value = false;
+  else {
+    listRefreshNeeded.value = true; // keep original day rows; offer GET-only refresh
+    home.toast("消息已发出，刷新列表失败，点下方提示刷新");
+  }
+}
+async function retryListRefresh() {
+  const ok = await syncLatestNow();
+  if (stopped) return;
+  if (ok) listRefreshNeeded.value = false;
+  else home.toast("还是没刷新出来，稍后再试");
 }
 async function send(kind="text", body=text.value, file?:File, duration_ms?:number){
   const snap:Snap={kind,body,file,id:crypto.randomUUID(),duration_ms};
   if(kind==="text"){ if(!body.trim()) return; if(text.value===body) text.value=""; }
   showEmoji.value=false;
-  if(!(await deliver(snap))){ if(!stopped){ failed.value.push(snap); home.toast("没发出去，点重试"); } }
-  else if(!stopped){ if(viewingDay.value) void backToLatest(); else void load(); }
+  await attemptSnap(snap, false);
 }
 async function retry(i:number){
   const snap=failed.value[i]; if(!snap) return;
-  if(await deliver(snap)){ if(!stopped){ failed.value.splice(i,1); void load(); } }
-  else if(!stopped) home.toast("还是没发出去，检查网络");
+  await attemptSnap(snap, true);
 }
 function onEnter(e:KeyboardEvent){ if(e.isComposing||(e as any).keyCode===229) return; void send(); }
 function onFile(e:Event){ const f=(e.target as HTMLInputElement).files?.[0]; (e.target as HTMLInputElement).value=""; if(f) void send("image","",f); }
@@ -615,9 +682,10 @@ function recCancel(){ recSession.invalidate(); recCancelled=true; if(rec) rec.st
 function onHide(){
   if(stopped) return;
   if(document.hidden){ recCancel(); stopVoice(); }
-  else { void load(); pullState(); void markRead(); } // foreground: messages + theme catch up
+  else { refreshToday(); void load(); pullState(); void markRead(); } // foreground: messages + theme + date catch up
 }
 function onOnline(){ pullState(); void load(); }
+function onWindowFocus(){ refreshToday(); pullState(); }
 // Single playback, tap again to stop. playSeq invalidates in-flight
 // fetch/decode when switching, stopping, hiding or unmounting, so a
 // stale request can never start sound late. Total seconds stay on
@@ -649,7 +717,7 @@ async function playVoice(id:number){
     if(stopped||seq!==playSeq||document.hidden) return;
     const msg=msgs.value.find(m=>m.id===id);
     playTotalMs=msg?.duration_ms ?? Math.round(audio.duration*1000);
-    if(msg?.duration_ms==null&&syncState.setDuration(id,playTotalMs)) publish();
+    if(msg?.duration_ms==null&&activeSync().setDuration(id,playTotalMs)) publish();
     audioSrc=audioCtx.createBufferSource(); audioSrc.buffer=audio;
     audioSrc.connect(audioCtx.destination); playingId.value=id;
     playStartedAt=performance.now(); playProgress.value=0;
@@ -680,13 +748,20 @@ const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].cr
 const isCont = (i: number) => i > 0 && !gap(i) && msgs.value[i].uid === msgs.value[i-1].uid;
 
 // --- Find chat history by day (Beijing date, matching server zone) ---
-function beijingToday() { return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10); }
-const todayStr = beijingToday();
+const todayStr = ref(beijingDay());
+function refreshToday() {
+  const d = beijingDay();
+  if (d !== todayStr.value) todayStr.value = d; // only updates today; never moves viewingDay
+}
 const showSearch = ref(false);
 const findTab = ref<"day" | "image">("day");
 const imgItems = ref<Msg[]>([]);
 const imgHasMore = ref(false);
 const imgBusy = ref(false);
+const imgMoreBusy = ref(false);
+const imgError = ref(false);
+const imgCursor = ref<{ created: number; id: number } | null>(null);
+let imgGen = 0; // generation token: a fresh load invalidates all older responses
 const imgGroups = computed(() => {
   const map = new Map<string, Msg[]>();
   const sorted = [...imgItems.value].sort((a, b) => b.created - a.created || b.id - a.id);
@@ -699,19 +774,33 @@ const imgGroups = computed(() => {
   return [...map.entries()].map(([day, items]) => ({ day, items }));
 });
 async function loadImages(append = false) {
-  if (imgBusy.value || stopped) return;
-  imgBusy.value = true;
+  if (stopped) return;
+  if (append && (imgMoreBusy.value || !imgHasMore.value)) return;
+  // Fresh reloads are never dropped by an older in-flight request: they take over.
+  const gen = append ? imgGen : ++imgGen;
+  if (append) imgMoreBusy.value = true;
+  else { imgBusy.value = true; imgError.value = false; }
   try {
-    const last = append ? imgItems.value[imgItems.value.length - 1] : null;
-    const before = last ? `&before=${last.created}&before_id=${last.id}` : "";
-    const r = await fetch(`/api/chat/images?limit=90${before}`, { credentials: "include" });
-    if (!r.ok || stopped) return;
+    const c = append ? imgCursor.value : null;
+    const qs = c ? `&before=${c.created}&before_id=${c.id}` : "";
+    const r = await fetch(`/api/chat/images?limit=90${qs}`, { credentials: "include" });
+    if (!r.ok) throw new Error("http " + r.status);
     const data = await r.json();
-    if (stopped) return;
-    const list: Msg[] = data.messages || [];
-    imgItems.value = append ? [...imgItems.value, ...list] : list;
-    imgHasMore.value = !!data.has_more;
-  } catch {} finally { imgBusy.value = false; }
+    if (stopped || gen !== imgGen) return; // stale response: discard
+    const merged = mergeImagePage({ items: imgItems.value, cursor: imgCursor.value },
+      (data.messages || []) as Msg[], !!data.has_more, append);
+    imgItems.value = merged.items as Msg[];
+    imgCursor.value = merged.cursor;
+    imgHasMore.value = merged.hasMore;
+    imgError.value = false;
+  } catch {
+    if (stopped || gen !== imgGen) return;
+    if (append) home.toast("图片加载失败，请重试");
+    else imgError.value = true;
+  } finally {
+    if (append) imgMoreBusy.value = false;
+    else if (gen === imgGen) imgBusy.value = false;
+  }
 }
 function switchFindTab(t: "day" | "image") {
   findTab.value = t;
@@ -724,7 +813,7 @@ const calBgs = ["spring", "summer", "autumn", "winter"];
 const seasonOf = () => calBgs[Math.floor(((new Date().getMonth() + 1) % 12) / 3)];
 const calBg = ref(localStorage.getItem("cal-bg") || seasonOf());
 const setCalBg = (b: string) => { calBg.value = b; localStorage.setItem("cal-bg", b); };
-const calMonth = ref(todayStr.slice(0, 7));
+const calMonth = ref(todayStr.value.slice(0, 7));
 const viewingDay = ref("");
 const dayMore = ref(false);
 const dayBusy = ref(false);
@@ -734,78 +823,87 @@ async function loadDays() {
     if (r.ok && !stopped) dayList.value = (await r.json()).days || [];
   } catch {}
 }
+function refreshCurrentTab() {
+  if (findTab.value === "image") void loadImages(false);
+  else void loadDays();
+}
 function toggleSearch() {
-  showSearch.value = !showSearch.value;
-  if (showSearch.value) {
-    showThemes.value && closeThemes(false);
-    calMonth.value = (viewingDay.value || todayStr).slice(0, 7);
-    void loadDays();
-  } else void nextTick(() => { void markRead(); });
+  if (showSearch.value) { closeSearch(); return; }
+  showSearch.value = true;
+  showThemes.value && closeThemes(false);
+  refreshToday();
+  calMonth.value = (viewingDay.value || todayStr.value).slice(0, 7);
+  refreshCurrentTab();
+}
+function closeSearch() {
+  if (!showSearch.value) return;
+  showSearch.value = false;
+  void nextTick(() => { void markRead(); });
 }
 function shiftCalMonth(n: number) {
   calMonth.value = shift(calMonth.value + "-01", n).slice(0, 7);
 }
-function pickCalDay(d: string) {
-  if (!d || d > todayStr) return;
+function pickCalDay(d: string | null | undefined) {
+  if (!d || d > todayStr.value) return;
   void jumpDay(d);
 }
+function goToday() {
+  refreshToday();
+  calMonth.value = todayStr.value.slice(0, 7);
+  void jumpDay(todayStr.value);
+}
+let daySeq = 0;
 async function jumpDay(dayStr: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayStr) || dayBusy.value) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayStr)) return;
+  const seq = ++daySeq;
   dayBusy.value = true;
   try {
     const r = await fetch(`/api/chat?day=${encodeURIComponent(dayStr)}&limit=50`, { credentials: "include" });
-    if (!r.ok || stopped) { if (!stopped) home.toast("没查到，稍后再试"); return; }
+    if (!r.ok || stopped || seq !== daySeq) { if (!stopped && seq === daySeq) home.toast("没查到，稍后再试"); return; }
     const data = await r.json();
-    if (stopped) return;
+    if (stopped || seq !== daySeq) return;
     viewingDay.value = dayStr;
     showSearch.value = false;
     openTimeId.value = 0;
-    syncState.applyDay(data.messages || [], !!data.has_more);
+    daySync.applyDay(data.messages || [], !!data.has_more);
     dayMore.value = !!data.day_more;
     publish();
     await nextTick();
-    if (box.value) box.value.scrollTop = 0;
-  } catch { if (!stopped) home.toast("网络不好，稍后再试"); }
-  finally { dayBusy.value = false; }
+    if (!stopped && box.value && viewingDay.value === dayStr) box.value.scrollTop = 0;
+  } catch { if (!stopped && seq === daySeq) home.toast("网络不好，稍后再试"); }
+  finally { if (seq === daySeq) dayBusy.value = false; }
 }
 function shiftDay(n: number) {
-  const base = viewingDay.value || todayStr;
+  const base = viewingDay.value || todayStr.value;
   const next = new Date(Date.parse(base + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
   void jumpDay(next);
 }
+let dayMoreLoading = false;
 async function loadDayMore() {
-  if (loading || stopped || !viewingDay.value || !dayMore.value || !msgs.value.length) return;
+  if (dayMoreLoading || stopped || !viewingDay.value || !dayMore.value || !daySync.msgs.length) return;
   const day = viewingDay.value;
-  loading = true;
+  // Cursor always comes from daySync (day-only rows), never from today's message ids.
+  const lastId = daySync.msgs[daySync.msgs.length - 1].id;
+  dayMoreLoading = true;
   try {
-    const r = await fetch(`/api/chat?day=${encodeURIComponent(day)}&after=${msgs.value[msgs.value.length - 1].id}&limit=50`, { credentials: "include" });
+    const r = await fetch(`/api/chat?day=${encodeURIComponent(day)}&after=${lastId}&limit=50`, { credentials: "include" });
     if (!r.ok || stopped || viewingDay.value !== day) return;
     const data = await r.json();
     if (stopped || viewingDay.value !== day) return;
-    syncState.applyMore(data.messages || []);
+    daySync.applyMore(data.messages || []);
     dayMore.value = !!data.day_more;
     publish();
-  } catch {} finally { loading = false; }
+  } catch {} finally { dayMoreLoading = false; }
 }
 async function backToLatest() {
   if (dayBusy.value) return;
   dayBusy.value = true;
   try {
-    const r = await fetch("/api/chat?limit=50", { credentials: "include" });
-    if (!r.ok || stopped) return;
-    const data = await r.json();
+    const ok = await syncLatestNow();
     if (stopped) return;
-    viewingDay.value = "";
-    dayMore.value = false;
-    openTimeId.value = 0;
-    syncState.reset();
-    syncState.applyInitial(data.messages || [], !!data.has_more);
-    initialized = true;
-    publish();
-    newBelow.value = 0;
-    await scroll();
-    await markRead();
-  } catch {} finally { dayBusy.value = false; }
+    if (ok) listRefreshNeeded.value = false;
+    else home.toast("刷新失败，请稍后再试");
+  } finally { dayBusy.value = false; }
 }
 
 // --- Swipe a message right to peek its send time; tap/scroll/swipe back hides it ---
@@ -869,10 +967,11 @@ onMounted(() => {
   void load(true);
   timer = window.setInterval(()=>{ if(!document.hidden) void load(); }, 3000);
   themeTimer = window.setInterval(pullState, 5000);
+  dayTimer = window.setInterval(refreshToday, 15000);
   document.addEventListener("visibilitychange", onHide);
   document.addEventListener("keydown", onThemeKeydown, true);
   window.addEventListener("online", onOnline);
-  window.addEventListener("focus", pullState);
+  window.addEventListener("focus", onWindowFocus);
   savedScrollY = window.scrollY;
   document.documentElement.classList.add("chat-locked");
   nextTick(applyViewport);
@@ -883,13 +982,13 @@ onMounted(() => {
   document.addEventListener("visibilitychange", onVisible);
 });
 onUnmounted(() => {
-  stopped=true; ctrl?.abort(); clearInterval(timer); clearInterval(themeTimer);
+  stopped=true; ctrl?.abort(); clearInterval(timer); clearInterval(themeTimer); clearInterval(dayTimer);
   recCancel(); releaseMic(); stopVoice();
   historyDurations.dispose(); voiceObserver?.disconnect(); voiceObserver=null;
   document.removeEventListener("visibilitychange", onHide);
   document.removeEventListener("keydown", onThemeKeydown, true);
   window.removeEventListener("online", onOnline);
-  window.removeEventListener("focus", pullState);
+  window.removeEventListener("focus", onWindowFocus);
   // Never leave the background inert or scroll-locked behind us.
   document.querySelector("body > nav")?.removeAttribute("inert");
   document.body.classList.remove("chat-theme-open");
@@ -921,7 +1020,7 @@ function emitExit(){ emit("exit"); }
       <div class="find-tabs">
         <button :class="{ on: findTab === 'day' }" @click="switchFindTab('day')">按日期</button>
         <button :class="{ on: findTab === 'image' }" @click="switchFindTab('image')">按图片</button>
-        <button class="find-close" @click="showSearch=false">收起</button>
+        <button class="find-close" @click="closeSearch">收起</button>
       </div>
       <section v-if="findTab === 'day'" class="calendar chat-cal" :class="'cal-' + calBg">
         <div class="rings" aria-hidden="true"><i v-for="n in 8" :key="n" /></div>
@@ -942,11 +1041,12 @@ function emitExit(){ emit("exit"); }
         </div>
         <div class="chat-cal-legend">
           <small><i class="dot4" />有聊天记录</small>
-          <button class="cal-today-btn" :disabled="dayBusy" @click="pickCalDay(todayStr)">回到今天</button>
+          <button class="cal-today-btn" :disabled="dayBusy" @click="goToday">回到今天</button>
         </div>
       </section>
       <div v-else class="img-find">
-        <div v-if="!imgGroups.length && !imgBusy" class="img-empty">还没有发过图片，发一张试试吧</div>
+        <div v-if="imgError" class="img-error" role="alert"><span>加载图片失败，请检查网络</span><button type="button" class="ig-retry" @click="loadImages(false)">重试</button></div>
+        <div v-else-if="!imgGroups.length && !imgBusy" class="img-empty">还没有发过图片，发一张试试吧</div>
         <div v-for="g in imgGroups" :key="g.day" class="img-group">
           <div class="ig-head" @click="jumpDay(g.day)"><b>{{ g.day }}</b><span>{{ g.items.length }} 张 ›</span></div>
           <div class="ig-grid">
@@ -955,7 +1055,7 @@ function emitExit(){ emit("exit"); }
             </button>
           </div>
         </div>
-        <button v-if="imgHasMore" class="ig-more" :disabled="imgBusy" @click="loadImages(true)">{{ imgBusy ? "加载中…" : "加载更早的图片" }}</button>
+        <button v-if="imgHasMore" class="ig-more" :disabled="imgBusy || imgMoreBusy" @click="loadImages(true)">{{ imgMoreBusy ? "加载中…" : "加载更早的图片" }}</button>
         <p v-else-if="imgGroups.length" class="ig-end">已经到底啦 · 点日期可查看当天聊天</p>
       </div>
     </div>
@@ -996,6 +1096,7 @@ function emitExit(){ emit("exit"); }
       <p v-if="viewingDay && dayMore" class="more-hint" @click="loadDayMore">往下翻还有当天后续消息，点此继续加载</p>
     </div>
     <button v-if="newBelow" class="new-below" @click="jumpLatest">{{ newBelow }} 条新消息 ↓</button>
+    <div v-if="listRefreshNeeded" class="list-refresh-bar"><button type="button" class="list-refresh" :disabled="dayBusy" @click="retryListRefresh">消息已发出，点此刷新消息</button></div>
     <div v-if="failed.length" class="failed"><span>有消息没发出去</span><button v-for="(f,i) in failed" :key="f.id" @click="retry(i)">重试{{ failed.length>1 ? i+1 : "" }}</button></div>
     <Teleport to="body"><div v-if="preview" class="chat-preview" @click="preview = 0"><img :src="`/api/chat/${preview}/media`" alt="大图" /></div></Teleport>
     <div v-if="showEmoji" class="panel stickers">
@@ -1060,6 +1161,10 @@ function emitExit(){ emit("exit"); }
 .find-tabs .find-close{margin-left:auto;background:none;border-color:transparent;color:#a98a6d;padding:6px 8px}
 .img-find{background:#fff5e6 url("./art/paper.png") repeat;background-size:110px auto;border-radius:20px;border:1px solid rgba(140,90,40,.12);box-shadow:0 6px 20px rgba(140,90,40,.1);padding:12px 14px;margin:8px 0 4px}
 .img-empty{text-align:center;color:#b39a7d;font-size:13px;padding:32px 0}
+.img-error{display:flex;align-items:center;justify-content:center;gap:10px;color:#b94f40;font-size:13px;padding:20px 0}
+.img-error .ig-retry{border-radius:999px;padding:5px 14px;background:#fffaf2;border:1px solid #e8d5b8;color:#b94f40;font-weight:700;font-size:12px}
+.list-refresh-bar{flex:none;display:flex;justify-content:center;padding:6px var(--chat-col-pad);position:relative;z-index:4}
+.list-refresh{border-radius:999px;padding:6px 16px;background:#fffaf2;border:1px solid #e8d5b8;color:#b94f40;font-size:12px;font-weight:700;box-shadow:0 4px 12px rgba(140,90,40,.12)}
 .img-group{margin-bottom:14px}
 .ig-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px;color:#6b4f3a}
 .ig-head b{font-size:14px}.ig-head span{font-size:12px;color:#a98a6d}

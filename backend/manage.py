@@ -46,26 +46,28 @@ def restore(source, key, target):
     target = Path(target)
     if target.exists():
         raise FileExistsError(target)
-    with (
-        open(source, "rb") as src,
-        tempfile.NamedTemporaryFile(dir=target.parent) as tmp,
-    ):
-        nonce = src.read(12)
-        size = src.seek(-16, 2) - 12
-        dec = Cipher(algorithms.AES(key), modes.GCM(nonce, src.read(16))).decryptor()
-        src.seek(12)
-        while size > 0:
-            buf = src.read(min(size, 1024**2))
-            if not buf:
-                raise ValueError("文件不完整")
-            tmp.write(dec.update(buf))
-            size -= len(buf)
-        tmp.write(dec.finalize())
-        tmp.flush()
-        with closing(sqlite3.connect(tmp.name)) as db:
-            if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                raise ValueError("校验失败")
-        os.link(tmp.name, target)
+    with open(source, "rb") as src:
+        fd, tmp_name = tempfile.mkstemp(dir=target.parent)
+        try:
+            with os.fdopen(fd, "wb") as tmp:
+                nonce = src.read(12)
+                size = src.seek(-16, 2) - 12
+                dec = Cipher(algorithms.AES(key), modes.GCM(nonce, src.read(16))).decryptor()
+                src.seek(12)
+                while size > 0:
+                    buf = src.read(min(size, 1024**2))
+                    if not buf:
+                        raise ValueError("文件不完整")
+                    tmp.write(dec.update(buf))
+                    size -= len(buf)
+                tmp.write(dec.finalize())
+            with closing(sqlite3.connect(tmp_name)) as db:
+                if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("校验失败")
+            os.link(tmp_name, target)
+        finally:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
 
 
 # Business records only. Login credentials and delivery state are never

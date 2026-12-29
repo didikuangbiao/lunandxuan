@@ -164,3 +164,38 @@ class ChatImageSearch(unittest.TestCase):
         allp = self.a.get("/api/chat/images?limit=50").json()["messages"]
         self.assertEqual(allp[-1]["id"], oldest_id)
         self.assertEqual(allp[0]["created"], max(x["created"] for x in allp))
+
+    def test_images_over_90_same_second_paging(self):
+        import io
+        from PIL import Image
+        self.clock = 1781000000  # fixed second: forces (created, id) tie-breaking
+        ids = []
+        for i in range(205):
+            if i % 17 == 0:  # interleave non-image messages that must not appear
+                self.a.post("/api/chat", data={"kind": "text", "body": f"t{i}",
+                                               "request_id": f"mixed-t-{i:04d}-x"})
+            buf = io.BytesIO()
+            Image.new("RGB", (6, 6), (i % 255, 80, 120)).save(buf, format="JPEG")
+            r = self.a.post("/api/chat", data={"kind": "image", "request_id": f"img90-{i:04d}-abcd"},
+                            files={"file": ("p.jpg", buf.getvalue(), "image/jpeg")})
+            self.assertEqual(r.status_code, 200, r.text)
+            ids.append(r.json()["id"])
+        expected = sorted(ids, reverse=True)
+        got = []
+        cursor = None
+        while True:
+            url = "/api/chat/images?limit=90"
+            if cursor:
+                url += f"&before={cursor['created']}&before_id={cursor['id']}"
+            body = self.a.get(url).json()
+            page = body["messages"]
+            self.assertTrue(all(m["kind"] == "image" for m in page))
+            self.assertTrue(all(x["created"] == 1781000000 for x in page))
+            got.extend(m["id"] for m in page)
+            if not body["has_more"]:
+                self.assertEqual(len(page) <= 90, True)
+                break
+            self.assertEqual(len(page), 90)
+            cursor = page[-1]
+        self.assertEqual(got, expected)
+        self.assertEqual(len(set(got)), 205)
