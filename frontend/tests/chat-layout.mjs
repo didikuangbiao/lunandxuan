@@ -97,13 +97,21 @@ try {
   await a.waitForTimeout(300);
   const after = await a.locator(".chat .msgs").evaluate((el) => el.scrollTop);
   assert.ok(after < before, `wheel beside capsule scrolls messages (${before} -> ${after})`);
-  // First message can scroll fully clear of the capsule.
-  await a.locator(".chat .msgs").evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event("scroll")); });
-  await a.waitForTimeout(800);
-  const firstTop = await a.evaluate(() => {
-    const first = document.querySelector(".chat .msgs > *");
-    return first ? first.getBoundingClientRect().top : -1;
-  });
+  // First message can scroll fully clear of the capsule. In the
+  // shared verify database earlier suites leave history pages, so
+  // keep returning to the top until paging is exhausted.
+  let firstTop = -1;
+  for (let i = 0; i < 30; i++) {
+    await a.locator(".chat .msgs").evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event("scroll")); });
+    await a.waitForTimeout(450);
+    const state = await a.evaluate(() => {
+      const el = document.querySelector(".chat .msgs");
+      const first = document.querySelector(".chat .msgs > *");
+      return { top: el.scrollTop, firstTop: first ? first.getBoundingClientRect().top : -1 };
+    });
+    firstTop = state.firstTop;
+    if (state.top === 0 && firstTop >= phone.capsule.bottom - 1) break;
+  }
   assert.ok(firstTop >= phone.capsule.bottom - 1, `earliest content clears capsule (${firstTop} >= ${phone.capsule.bottom})`);
 
   // --- keyboard: nav reserve drops to zero, no double occupation ---
