@@ -1,6 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch, nextTick } from "vue";
-import { House, MessageCircle, BookOpen, Heart, Smile, Camera, Hourglass, CupSoda, Mic, Images, Star, Settings, Shell, Moon, Leaf, Pencil, Zap, Flower2, BedDouble, Cat, Sprout, Fingerprint, HeartPulse, Sunrise, Send, CalendarDays, Mail, MessageCircleQuestion, Bookmark } from "lucide-vue-next";
+import { Images, Star, CalendarDays, BookOpen, Mail, MessageCircleQuestion, Bookmark } from "lucide-vue-next";
+import flowerArt from "./art/doodles/flower.svg";
+import leafArt from "./art/doodles/leaf.svg";
+import shellArt from "./art/doodles/shell.svg";
+import pencilArt from "./art/doodles/pencil.svg";
+import moonArt from "./art/doodles/moon.svg";
+import boltArt from "./art/doodles/bolt.svg";
+import missArt from "./art/doodles/miss.svg";
+import bedArt from "./art/doodles/bed.svg";
+import catArt from "./art/doodles/cat.svg";
+import gardenArt from "./art/doodles/garden.svg";
+import touchArt from "./art/doodles/touch.svg";
+import pulseArt from "./art/doodles/pulse.svg";
+import sunriseArt from "./art/doodles/sunrise.svg";
+import heartArt from "./art/doodles/heart.svg";
+import mendArt from "./art/doodles/mend.svg";
 import Security from "./Security.vue";
 import SignIn from "./SignIn.vue";
 import PushSettings from "./PushSettings.vue";
@@ -68,7 +83,7 @@ function enterRoom(id = 0) {
 }
 const s = computed(() => home.state!);
 const previewSkin = ref("");
-const emblems = { A: Flower2, B: Leaf, C: Shell, D: Pencil, E: Moon, F: Zap };
+const emblems = { A: flowerArt, B: leafArt, C: shellArt, D: pencilArt, E: moonArt, F: boltArt };
 const skin = computed(() => {
   const id = previewSkin.value || s.value?.chatTheme?.theme || "A";
   return Object.hasOwn(emblems, id) ? id as keyof typeof emblems : "A";
@@ -176,22 +191,15 @@ const perfectDay = computed(() => {
   const diaryUids = new Set(diaries(s.value.today).map((d) => d.uid));
   return (moodUids.has(1) && moodUids.has(2)) || (diaryUids.has(1) && diaryUids.has(2));
 });
-import missIcon from "./art/crayon/miss.png";
-import bedroomIcon from "./art/crayon/bedroom.png";
-import catIcon from "./art/crayon/cat.png";
-import gardenIcon from "./art/crayon/garden.png";
-import fingertipIcon from "./art/crayon/fingertip.png";
-import hugIcon from "./art/crayon/hug.png";
 const memoryIcons = [CalendarDays, BookOpen, MessageCircleQuestion, Mail, Bookmark];
-const shortcutIcons = [Send,BedDouble,Cat,Sprout,Fingerprint,HeartPulse,Sunrise];
 const shortcuts = [
-  { label: "偷偷想你", icon: missIcon },
-  { label: "双人卧室", icon: bedroomIcon },
-  { label: "我们的猫", icon: catIcon },
-  { label: "爱情花园", icon: gardenIcon },
-  { label: "指尖相遇", icon: fingertipIcon },
-  { label: "发送心跳", icon: hugIcon },
-  { label: "早安回顾", icon: bedroomIcon },
+  { label: "偷偷想你", icon: missArt },
+  { label: "双人卧室", icon: bedArt },
+  { label: "我们的猫", icon: catArt },
+  { label: "爱情花园", icon: gardenArt },
+  { label: "指尖相遇", icon: touchArt },
+  { label: "发送心跳", icon: pulseArt },
+  { label: "早安回顾", icon: sunriseArt },
 ];
 const text = ref(""),
   token = ref(""),
@@ -684,7 +692,7 @@ watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
     <template v-else>
       <header>
         <h1>
-          <component :is="emblems[skin]" class="emblem" aria-hidden="true" />{{ page ? "我们的故事" : "同一天" }}
+          <img class="doodle emblem" :src="emblems[skin]" alt="" />{{ page ? "我们的故事" : "同一天" }}
         </h1>
         <div id="presence" v-show="!page"></div>
         <button
@@ -693,11 +701,11 @@ watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
           aria-label="未读消息"
           @click="show('消息')"
         >
-          <Sketch name="信封" /> {{ s.alerts.length }}
+          <img class="doodle" src="./art/doodles/letter.svg" alt="" /> {{ s.alerts.length }}
         </button>
         <small v-if="demo">{{ name(s.me) }} · 临时预览</small
         ><button class="icon" aria-label="设置" @click="show('设置')">
-          <Settings :size="20" />
+          <img class="doodle" src="./art/doodles/gear.svg" alt="" />
         </button>
       </header>
       <Companions
@@ -733,9 +741,9 @@ watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
             @tap="tap"
             @enter="immersive = true"
           />
-          <p v-if="presence" class="presence"><Sketch name="爱心轮廓" />{{ presence }}</p>
-          <p v-if="perfectDay" class="perfect"><Sketch name="星星" />今天圆满了</p>
-          <p class="fortune"><Sketch name="星星" /> 今日一签 · {{ fortune }}</p>
+          <p v-if="presence" class="presence"><img class="doodle" src="./art/doodles/heart.svg" alt="" />{{ presence }}</p>
+          <p v-if="perfectDay" class="perfect"><img class="doodle" src="./art/doodles/star.svg" alt="" />今天圆满了</p>
+          <p class="fortune"><img class="doodle" src="./art/doodles/star.svg" alt="" /> 今日一签 · {{ fortune }}</p>
           <button class="meet" @click="show('设置')">
             <template v-if="meetIn > 0">
               <span>距离下次见面</span>
@@ -744,15 +752,15 @@ watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
               <i class="meet-bar"><b :style="{ width: Math.max(6, 100 - meetIn * 3) + '%' }"></b></i>
             </template>
             <template v-else>
-              <img src="./art/date.png" alt="" />{{
+              <img class="doodle" src="./art/doodles/date.svg" alt="" />{{
                 meetIn === 0 ? "今天就要见面啦！" : "约定下次见面"
-              }}<Sketch name="前进" />
+              }}<img class="doodle arrow" src="./art/doodles/arrow.svg" alt="" />
             </template>
           </button>
         </section>
         <div class="moods">
           <button aria-label="回家" @click="enterRoom()">
-            <House class="skin-icon" aria-hidden="true" /><img class="crayon" src="./art/crayon/home.png" alt="" /><span>回家</span><span
+            <img class="doodle" src="./art/doodles/home.svg" alt="" /><span>回家</span><span
               v-if="
                 s.room.drawings.some(
                   (d) => d.status !== 'done' && d.turn === s.me,
@@ -762,21 +770,21 @@ watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
             ></span>
           </button>
           <button class="primary-action" @click="tap(3 - s.me)">
-            <Heart class="skin-icon" aria-hidden="true" /><img class="crayon hug-icon" src="./art/crayon/hug.png" alt="" /><span>送个抱抱</span>
+            <img class="doodle" src="./art/doodles/hug.svg" alt="" /><span>送个抱抱</span>
           </button>
           <button @click="show('心情天气')">
-            <Smile class="skin-icon" aria-hidden="true" /><img class="crayon" src="./art/crayon/mood.png" alt="" /><span>报个心情</span>
+            <img class="doodle" src="./art/doodles/mood.svg" alt="" /><span>报个心情</span>
           </button>
-          <button class="secondary-action" @click="show('时光胶囊')"><Hourglass class="skin-icon" aria-hidden="true" /><img class="crayon small" src="./art/crayon/capsule.png" alt="" /><span>时光胶囊</span></button>
-          <button class="secondary-action" @click="show('猜拳奶茶')"><CupSoda class="skin-icon" aria-hidden="true" /><img class="crayon small" src="./art/crayon/rps.png" alt="" /><span>猜拳奶茶</span></button>
-          <button class="secondary-action" @click="show('我们的回顾')"><Camera class="skin-icon" aria-hidden="true" /><img class="crayon small" src="./art/crayon/review.png" alt="" /><span>我们的回顾</span></button>
+          <button class="secondary-action" @click="show('时光胶囊')"><img class="doodle" src="./art/doodles/capsule.svg" alt="" /><span>时光胶囊</span></button>
+          <button class="secondary-action" @click="show('猜拳奶茶')"><img class="doodle" src="./art/doodles/tea.svg" alt="" /><span>猜拳奶茶</span></button>
+          <button class="secondary-action" @click="show('我们的回顾')"><img class="doodle" src="./art/doodles/camera.svg" alt="" /><span>我们的回顾</span></button>
           <button @click="companions?.open('声音日记')">
-            <Mic class="skin-icon" aria-hidden="true" /><img class="crayon small" src="./art/crayon/voice.png" alt="" /><span>声音日记</span>
+            <img class="doodle" src="./art/doodles/voice.svg" alt="" /><span>声音日记</span>
           </button>
         </div>
         <div class="shortcuts">
-          <button v-for="(sc,i) in shortcuts" :key="sc.label" @click="companions?.open(sc.label)">
-            <component :is="shortcutIcons[i]" class="skin-icon" aria-hidden="true" /><img class="crayon sc-icon" :src="sc.icon" alt="" /><span>{{ sc.label }}</span>
+          <button v-for="sc in shortcuts" :key="sc.label" @click="companions?.open(sc.label)">
+            <img class="doodle" :src="sc.icon" alt="" /><span>{{ sc.label }}</span>
           </button>
         </div>
         <p class="note" v-for="m in moods.filter((m) => m.body)" :key="m.uid">
@@ -809,10 +817,10 @@ watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
                 entry(u.id)?.body
               }}</template>
               <template v-else-if="s.me === u.id"
-                ><Sketch class="prop-icon" name="相机" />留下今天</template
+                ><img class="doodle prop-icon" src="./art/doodles/camera.svg" alt="" />留下今天</template
               >
               <template v-else
-                ><Sketch class="prop-icon" name="爱心轮廓" />等{{
+                ><img class="doodle prop-icon" src="./art/doodles/heart.svg" alt="" />等{{
                   u.name
                 }}来</template
               >
@@ -825,7 +833,7 @@ watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
           v-if="s.events.length + pending.length + unread.length"
         >
           <button v-for="e in s.events" :key="e.id" @click="openEvent(e)">
-            <Sketch :name="e.status === 'hug' ? '爱心' : '和好卡'" />{{
+            <img class="doodle" :src="e.status === 'hug' ? heartArt : mendArt" alt="" />{{
               e.status === "hug"
                 ? "收到一个抱抱"
                 : e.status === "pending"
@@ -833,18 +841,18 @@ watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
                     ? "等待对方回应"
                     : "收到一张和好卡"
                   : "和好卡有了回应"
-            }}<Sketch name="前进" />
+            }}<img class="doodle arrow" src="./art/doodles/arrow.svg" alt="" />
           </button>
           <button v-for="l in unread" :key="'l' + l.id" @click="openL(l)">
-            <Sketch name="信件" />有一封信等你拆开<Sketch name="前进" />
+            <img class="doodle" src="./art/doodles/letter.svg" alt="" />有一封信等你拆开<img class="doodle arrow" src="./art/doodles/arrow.svg" alt="" />
           </button>
           <button
             v-for="item in pending.slice(0, expanded ? undefined : 2)"
             :key="'q' + item.id"
             @click="openQ(item)"
           >
-            <Sketch name="问答" /><span>{{ item.body }}</span
-            ><Sketch name="前进" />
+            <img class="doodle" src="./art/doodles/question.svg" alt="" /><span>{{ item.body }}</span
+            ><img class="doodle arrow" src="./art/doodles/arrow.svg" alt="" />
           </button>
           <button v-if="pending.length > 2" @click="expanded = !expanded">
             {{ expanded ? "收起" : "展开全部 " + pending.length + " 个问题" }}
@@ -852,11 +860,11 @@ watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
         </section>
         <div class="actions">
           <button @click="show('问一问')">
-            <img src="./art/ask.png" alt="" />问一问</button
+            <img class="doodle" src="./art/doodles/question.svg" alt="" />问一问</button
           ><button @click="show('写封信')">
-            <img src="./art/mail.png" alt="" />写封信</button
+            <img class="doodle" src="./art/doodles/letter.svg" alt="" />写封信</button
           ><button @click="card ? openEvent(card) : show('和好卡')">
-            <img src="./art/patch.png" alt="" />和好卡
+            <img class="doodle" src="./art/doodles/mend.svg" alt="" />和好卡
           </button>
         </div>
         <button v-if="future.length" class="link" @click="show('已封存')">
@@ -1011,11 +1019,11 @@ watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
       <Teleport to="body"><Chat v-if="chatOpen" @preview-skin="previewSkin = $event" @exit="chatOpen = false" /></Teleport>
       <Teleport to="body"><nav v-if="!panel && !inside && !immersive && !companions?.page">
         <button :class="{ active: !page && !chatOpen }" @click="chatOpen = false; go(0)">
-          <House class="nav-glyph" aria-hidden="true" />今天</button
+          <img class="doodle nav-doodle" src="./art/doodles/home.svg" alt="" />今天</button
         ><button :class="{ active: chatOpen }" @click="chatOpen = true; chatUnread = 0">
-          <span class="nav-chat"><MessageCircle class="nav-glyph" aria-hidden="true" /><i v-if="chatUnread" class="red-dot">{{ chatUnread }}</i></span>聊天</button
+          <span class="nav-chat"><img class="doodle nav-doodle" src="./art/doodles/chat.svg" alt="" /><i v-if="chatUnread" class="red-dot">{{ chatUnread }}</i></span>聊天</button
         ><button :class="{ active: page && !chatOpen }" @click="chatOpen = false; go(1)">
-          <BookOpen class="nav-glyph" aria-hidden="true" />回忆
+          <img class="doodle nav-doodle" src="./art/doodles/book.svg" alt="" />回忆
         </button>
       </nav></Teleport>
       <Room

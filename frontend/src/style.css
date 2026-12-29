@@ -1497,7 +1497,7 @@ button, input, select, textarea { font-family: var(--font-round); }
   border-color: transparent !important;
   box-shadow: 0 6px 18px #b94f404d;
 }
-.moods button.primary-action img { filter: brightness(0) invert(1); }
+
 .moods button.secondary-action {
   background: transparent !important;
   border-color: #e8d5bd !important;
@@ -1528,13 +1528,9 @@ main .moods { display: grid !important; grid-template-columns: repeat(12, 1fr) !
 main .moods button { grid-column: span 4 !important; display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: flex-start !important; gap: 4px !important; background: none !important; border: 0 !important; box-shadow: none !important; padding: 4px 0 !important; color: #6b4f3a !important; font-weight: 900 !important; font-size: 15px !important; min-height: 0 !important; height: auto !important; overflow: visible !important; }
 main .moods button:nth-child(n+4) { grid-column: span 3 !important; font-size: 13px !important; }
 main .moods button.primary-action { color: #b94f40 !important; }
-main .moods img.crayon { width: 62px !important; height: 62px !important; object-fit: contain !important; }
-main .moods img.crayon.hug-icon { width: 74px !important; height: 74px !important; }
-main .moods img.crayon.small { width: 50px !important; height: 50px !important; }
 main .shortcuts { display: grid !important; grid-template-columns: repeat(5, 1fr) !important; gap: 2px !important; overflow: visible !important; padding: 10px 0 6px !important; }
 main .shortcuts button { background: none !important; border: 0 !important; box-shadow: none !important; padding: 4px 0 !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 4px !important; color: #6b4f3a !important; font-weight: 800 !important; font-size: 12px !important; min-width: 0 !important; }
 main .shortcuts button span { font-size: 12px !important; white-space: nowrap !important; }
-main .shortcuts img.sc-icon { width: 46px !important; height: 46px !important; object-fit: contain !important; }
 main .memory-entries button { background: none !important; border: 0 !important; box-shadow: none !important; }
 
 /* frameless natural embed */

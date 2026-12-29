@@ -100,11 +100,6 @@ html[data-skin] #app::before {
   background: var(--wall);
   pointer-events: none;
 }
-.nav-glyph {
-  width: 20px;
-  height: 20px;
-  vertical-align: middle;
-}
 .emblem {
   color: var(--key);
   margin-right: 8px;
@@ -213,7 +208,6 @@ html[data-skin] .chat .chat-top {
     font-weight: 600 !important;
     min-width: 0 !important;
   }
-  html[data-skin] main .moods button:nth-child(-n + 3),
   html[data-skin] .memory-entries button {
     background: var(--tile) !important;
     border-radius: var(--round) !important;
@@ -223,9 +217,7 @@ html[data-skin] .chat .chat-top {
     align-items: center !important;
     justify-content: center !important;
   }
-  html[data-skin] main .moods button.primary-action {
-    background: var(--tint) !important;
-  }
+
   html[data-skin] main .shortcuts {
     display: flex !important;
     flex-wrap: wrap !important;
@@ -236,7 +228,7 @@ html[data-skin] .chat .chat-top {
     width: 25% !important;
     flex: 0 0 25% !important;
   }
-  html[data-skin] main :is(.moods, .shortcuts, .memory-entries) img.crayon {
+  html[data-skin] main .memory-entries img.crayon {
     display: none !important;
   }
   html[data-skin] main .memory-entries {
@@ -277,7 +269,6 @@ html[data-skin] .chat .chat-top {
       .sheet,
       .polaroid,
       .inbox button,
-      .actions button,
       .world-confirm > div
     ) {
     color: var(--type) !important;
@@ -335,10 +326,7 @@ html[data-skin] .chat .chat-top {
     display: grid;
     place-items: center;
   }
-  html:is([data-skin="A"], [data-skin="D"])
-    main
-    :is(.moods, .shortcuts, .memory-entries)
-    img.crayon {
+  html:is([data-skin="A"], [data-skin="D"]) main .memory-entries img.crayon {
     display: block !important;
     width: 33px !important;
     height: 33px !important;
@@ -350,9 +338,7 @@ html[data-skin] .chat .chat-top {
     border: 5px solid white !important;
     border-radius: 36px 36px 14px 14px !important;
   }
-  html[data-skin="A"] .moods button:nth-child(2) {
-    transform: translateY(-5px);
-  }
+
   html[data-skin="A"] .calendar {
     border: 5px solid white !important;
   }
@@ -372,10 +358,7 @@ html[data-skin] .chat .chat-top {
     width: 100%;
     height: clamp(200px, 27vh, 300px) !important;
   }
-  html[data-skin="B"] main .moods button:nth-child(-n + 3) {
-    flex-direction: row !important;
-    font-size: 13px !important;
-  }
+
   html[data-skin="B"] .memory-entries button {
     border-radius: 0 !important;
     border-width: 0 0 1px !important;
@@ -389,16 +372,10 @@ html[data-skin] .chat .chat-top {
     background: url("./art/scene-sea.jpg") center/cover !important;
     border-radius: 64px 64px 24px 24px !important;
   }
-  html[data-skin] main .moods button:nth-child(n + 4) {max-height:none!important;}
-  html[data-skin="C"] .moods button:nth-child(n + 4) .skin-icon {
-    flex: none !important;
-    background: #ffffffbc;
-    border-radius: 50%;
-    padding: 5px !important;
-    width: 32px !important;
-    height: 32px !important;
-    box-sizing: border-box !important;
+  html[data-skin] main .moods button:nth-child(n + 4) {
+    max-height: none !important;
   }
+
   html[data-skin="C"] .calendar {
     border: 5px solid white !important;
   }
@@ -432,7 +409,6 @@ html[data-skin] .chat .chat-top {
     transform: rotate(-5deg);
     pointer-events: none;
   }
-  html[data-skin="D"] .moods button:nth-child(odd),
   html[data-skin="D"] .memory-entries button:first-child {
     transform: rotate(-2deg);
   }
@@ -477,13 +453,11 @@ html[data-skin] .chat .chat-top {
   html[data-skin="F"] main .hero .scene {
     background: url("./art/comic-park.svg") center/cover !important;
   }
-  html[data-skin="F"] .skin-icon,
-  html[data-skin="F"] .nav-glyph {
+  html[data-skin="F"] .skin-icon {
     color: var(--type) !important;
     stroke-width: 2.5 !important;
     fill: #c3acff !important;
   }
-  html[data-skin="F"] main .moods button:first-child,
   html[data-skin="F"] .memory-entries button:last-child {
     background: #c4afff !important;
   }
@@ -527,7 +501,6 @@ html[data-skin] .chat .chat-top {
   html[data-skin] main .hero .scene .tag {
     white-space: nowrap;
   }
-  html[data-skin] main .shortcuts .skin-icon,
   html[data-skin] main .memory-entries .skin-icon {
     color: var(--key) !important;
   }
@@ -739,9 +712,7 @@ html[data-skin] .chat .chat-top {
   html[data-skin="F"] main .hero .scene .sunmoon {
     filter: drop-shadow(2px 3px 0 #252235);
   }
-  html[data-skin="F"] main .shortcuts .skin-icon {
-    fill: #ffdc43 !important;
-  }
+
   html[data-skin="F"] main .timeline button {
     border-radius: 3px !important;
   }
@@ -767,6 +738,161 @@ html[data-skin] .chat .chat-top {
     }
     html[data-skin] main .tabs button {
       font-size: 12px !important;
+    }
+  }
+}
+
+/* Keep the whole illustrated viewBox, including the outer pen strokes. */
+@layer appearance {
+  html[data-skin] img.doodle {
+    --size: 23px;
+    display: block !important;
+    width: var(--size) !important;
+    height: var(--size) !important;
+    max-width: none !important;
+    max-height: none !important;
+    padding: 0 !important;
+    object-fit: contain !important;
+    object-position: center !important;
+    flex: none !important;
+    border-radius: 0 !important;
+    mix-blend-mode: normal !important;
+    mask-image: none !important;
+    -webkit-mask-image: none !important;
+    pointer-events: none;
+    filter: none !important;
+  }
+  html[data-skin="E"] img.doodle {
+    filter: drop-shadow(0 0 1px #fff1cf) !important;
+  }
+  html[data-skin] main > header .doodle.emblem {
+    --size: 28px;
+  }
+  html[data-skin] .hero :is(.presence, .perfect, .fortune) .doodle {
+    --size: 18px;
+    display: inline-block !important;
+    vertical-align: middle;
+  }
+  html[data-skin] main .doodle.arrow {
+    --size: 15px;
+  }
+  html[data-skin] main .moods button:nth-child(-n + 3) {
+    flex-direction: column !important;
+    gap: 3px !important;
+    padding: 8px 0 !important;
+  }
+  html[data-skin] main .moods button:nth-child(-n + 3) .doodle {
+    --size: clamp(42px, 13vw, 56px);
+  }
+  html[data-skin] main .moods button:nth-child(n + 4) .doodle,
+  html[data-skin] main .shortcuts .doodle {
+    --size: clamp(34px, 10.5vw, 46px);
+  }
+  html[data-skin] main .shortcuts button,
+  html[data-skin] main .moods button:nth-child(n + 4) {
+    padding: 4px 0 !important;
+    gap: 3px !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    scroll-margin-block: 16px calc(100px + env(safe-area-inset-bottom));
+  }
+  html[data-skin] main .moods button:nth-child(n + 4) span {
+    font-size: clamp(12px, 3.3vw, 14px) !important;
+    white-space: nowrap;
+  }
+  html[data-skin] main .shortcuts {
+    gap: 10px 0 !important;
+  }
+
+  html[data-skin] main.today :is(.moods, .actions, .shortcuts) button,
+  html[data-skin] main.today > header :is(.icon, .alert-count) {
+    background: transparent !important;
+    box-shadow: none !important;
+    border: none !important;
+    color: var(--type) !important;
+  }
+  html[data-skin] body:has(main.today):has(> nav):not(:has(.chat))::after {
+    height: calc(112px + env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, var(--surface) 27%);
+  }
+  html[data-skin] main.today .pair {
+    box-shadow: none !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html[data-skin] main.today .polaroid:not(:has(.written)) {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  html[data-skin] main.today .moods button.primary-action {
+    color: var(--key) !important;
+  }
+  html[data-skin] main.today .moods button.primary-action .doodle {
+    --size: clamp(46px, 14vw, 60px);
+  }
+  html[data-skin] main.today .moods button:nth-child(-n + 3) {
+    padding-block: 2px !important;
+    justify-content: flex-end !important;
+  }
+  html[data-skin] main.today .moods {
+    margin-top: 12px !important;
+  }
+  html[data-skin] main.today .shortcuts {
+    margin-top: 24px !important;
+  }
+  html[data-skin] .actions .doodle {
+    --size: 44px;
+  }
+  html[data-skin] main .actions button {
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 10px 2px;
+    height: auto;
+  }
+  html[data-skin] main.today .shot:not(.written) {
+    width: 100%;
+    min-width: 0;
+    min-height: 76px;
+    aspect-ratio: auto;
+    color: var(--type);
+    background: transparent !important;
+  }
+  html[data-skin] .shot .doodle.prop-icon {
+    --size: 38px;
+  }
+  html[data-skin] .scene .enter-world {
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+  html[data-skin] .scene :is(.letter, .heart) {
+    mix-blend-mode: normal !important;
+    object-fit: contain !important;
+    padding: 0 !important;
+    background: none !important;
+    border-radius: 0 !important;
+  }
+  html[data-skin] body > nav .nav-doodle {
+    --size: 25px;
+  }
+  html[data-skin] body > nav button {
+    white-space: nowrap;
+    gap: 4px;
+  }
+  @media (max-width: 380px) {
+    html[data-skin] main > header img.emblem {
+      display: none !important;
+    }
+    html[data-skin] body > nav {
+      width: calc(100% - 38px) !important;
+    }
+    html[data-skin] main .actions {
+      gap: 6px;
+    }
+    html[data-skin] main .actions button {
+      font-size: 13px;
     }
   }
 }

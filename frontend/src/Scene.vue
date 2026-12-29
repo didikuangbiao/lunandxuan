@@ -202,7 +202,7 @@ function onTap(id: number) {
     >
       <i class="cloud c1"></i><i class="cloud c2"></i><i class="cloud c3"></i>
     </div>
-    <button class="enter-world" @click.stop="$emit('enter')" aria-label="进入我们的世界"><Sketch name="全屏" /></button>
+    <button class="enter-world" @click.stop="$emit('enter')" aria-label="进入我们的世界"><img class="doodle" src="./art/doodles/expand.svg" alt="" /></button>
     <button class="sky-label" @click.stop="askCity">
       {{ sky.city ? sky.city + " " : "" }}{{ sky.label
       }}{{ sky.temp !== undefined ? " " + sky.temp + "°" : "" }}
@@ -258,10 +258,10 @@ function onTap(id: number) {
     <img
       v-if="mail && !hug"
       class="letter"
-      src="./art/mail.png"
+      src="./art/doodles/letter.svg"
       alt="有待回复的消息"
     />
-    <img v-else class="heart" src="./art/love.png" alt="" />
+    <img v-else class="heart" src="./art/doodles/heart.svg" alt="" />
   </div>
 </template>
 <style scoped>
