@@ -42,3 +42,21 @@ test("readCap: visible own 57 capped at syncCursor 55 until 56 syncs", () => {
   s.applyIncremental([m(56), m(57, 1)]);
   assert.equal(s.readCap(57), 57);
 });
+
+test("applyDay replaces view without moving syncCursor; reset restores latest flow", () => {
+  const s = new ChatSync();
+  s.applyInitial([m(90), m(91)], false);
+  s.applyDay([m(10), m(11)], true);
+  assert.deepEqual(s.msgs.map(x => x.id), [10, 11]);
+  assert.equal(s.historyCursor, 10);
+  assert.equal(s.historyHasMore, true);
+  assert.equal(s.syncCursor, 91); // live cursor preserved while viewing old day
+  s.applyMore([m(12, 1), m(10)]); // duplicate merge ignored, historyHasMore untouched
+  assert.deepEqual(s.msgs.map(x => x.id), [10, 11, 12]);
+  assert.equal(s.historyHasMore, true);
+  s.reset();
+  assert.equal(s.msgs.length, 0);
+  assert.equal(s.historyHasMore, false);
+  s.applyInitial([m(90), m(91), m(92)], false);
+  assert.deepEqual(s.msgs.map(x => x.id), [90, 91, 92]);
+});
