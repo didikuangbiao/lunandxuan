@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch, nextTick } from "vue";
+import { House, MessageCircle, BookOpen, Heart, Smile, Camera, Hourglass, CupSoda, Mic, Images, Star, Settings, Shell, Moon, Leaf, Pencil, Zap, Flower2, BedDouble, Cat, Sprout, Fingerprint, HeartPulse, Sunrise, Send, CalendarDays, Mail, MessageCircleQuestion, Bookmark } from "lucide-vue-next";
 import Security from "./Security.vue";
 import SignIn from "./SignIn.vue";
 import PushSettings from "./PushSettings.vue";
@@ -66,6 +67,19 @@ function enterRoom(id = 0) {
   inside.value = true;
 }
 const s = computed(() => home.state!);
+const previewSkin = ref("");
+const emblems = { A: Flower2, B: Leaf, C: Shell, D: Pencil, E: Moon, F: Zap };
+const skin = computed(() => {
+  const id = previewSkin.value || s.value?.chatTheme?.theme || "A";
+  return Object.hasOwn(emblems, id) ? id as keyof typeof emblems : "A";
+});
+watch([skin, () => s.value?.me], ([id, me]) => {
+  const root = document.documentElement;
+  if (me) root.dataset.skin = id;
+  else delete root.dataset.skin;
+  const color = getComputedStyle(root).getPropertyValue("--surface").trim();
+  document.querySelector("meta[name=theme-color]")?.setAttribute("content", color || "#f6f7f8");
+}, { immediate: true });
 const page = ref(0),
   chatOpen = ref(false),
   chatUnread = ref(0),
@@ -168,6 +182,8 @@ import catIcon from "./art/crayon/cat.png";
 import gardenIcon from "./art/crayon/garden.png";
 import fingertipIcon from "./art/crayon/fingertip.png";
 import hugIcon from "./art/crayon/hug.png";
+const memoryIcons = [CalendarDays, BookOpen, MessageCircleQuestion, Mail, Bookmark];
+const shortcutIcons = [Send,BedDouble,Cat,Sprout,Fingerprint,HeartPulse,Sunrise];
 const shortcuts = [
   { label: "偷偷想你", icon: missIcon },
   { label: "双人卧室", icon: bedroomIcon },
@@ -640,6 +656,7 @@ onUnmounted(() => {
   window.removeEventListener("online", refresh);
   window.removeEventListener("focus", refresh);
 });
+watch(chatOpen, open => { if (!open) previewSkin.value = ""; });
 </script>
 <template>
   <main v-show="!chatOpen" :class="{ guest: !s, today: s && !page, memories: s && page, night }">
@@ -667,8 +684,7 @@ onUnmounted(() => {
     <template v-else>
       <header>
         <h1>
-          <template v-if="page"><Sketch name="爱心" />我们的故事</template
-          ><img v-else src="./art/logo.png" alt="同一天" />
+          <component :is="emblems[skin]" class="emblem" aria-hidden="true" />{{ page ? "我们的故事" : "同一天" }}
         </h1>
         <div id="presence" v-show="!page"></div>
         <button
@@ -681,7 +697,7 @@ onUnmounted(() => {
         </button>
         <small v-if="demo">{{ name(s.me) }} · 临时预览</small
         ><button class="icon" aria-label="设置" @click="show('设置')">
-          <img src="./art/settings.png" alt="" />
+          <Settings :size="20" />
         </button>
       </header>
       <Companions
@@ -736,7 +752,7 @@ onUnmounted(() => {
         </section>
         <div class="moods">
           <button aria-label="回家" @click="enterRoom()">
-            <img class="crayon" src="./art/crayon/home.png" alt="" /><span>回家</span><span
+            <House class="skin-icon" aria-hidden="true" /><img class="crayon" src="./art/crayon/home.png" alt="" /><span>回家</span><span
               v-if="
                 s.room.drawings.some(
                   (d) => d.status !== 'done' && d.turn === s.me,
@@ -746,21 +762,21 @@ onUnmounted(() => {
             ></span>
           </button>
           <button class="primary-action" @click="tap(3 - s.me)">
-            <img class="crayon hug-icon" src="./art/crayon/hug.png" alt="" /><span>送个抱抱</span>
+            <Heart class="skin-icon" aria-hidden="true" /><img class="crayon hug-icon" src="./art/crayon/hug.png" alt="" /><span>送个抱抱</span>
           </button>
           <button @click="show('心情天气')">
-            <img class="crayon" src="./art/crayon/mood.png" alt="" /><span>报个心情</span>
+            <Smile class="skin-icon" aria-hidden="true" /><img class="crayon" src="./art/crayon/mood.png" alt="" /><span>报个心情</span>
           </button>
-          <button class="secondary-action" @click="show('时光胶囊')"><img class="crayon small" src="./art/crayon/capsule.png" alt="" /><span>时光胶囊</span></button>
-          <button class="secondary-action" @click="show('猜拳奶茶')"><img class="crayon small" src="./art/crayon/rps.png" alt="" /><span>猜拳奶茶</span></button>
-          <button class="secondary-action" @click="show('我们的回顾')"><img class="crayon small" src="./art/crayon/review.png" alt="" /><span>我们的回顾</span></button>
+          <button class="secondary-action" @click="show('时光胶囊')"><Hourglass class="skin-icon" aria-hidden="true" /><img class="crayon small" src="./art/crayon/capsule.png" alt="" /><span>时光胶囊</span></button>
+          <button class="secondary-action" @click="show('猜拳奶茶')"><CupSoda class="skin-icon" aria-hidden="true" /><img class="crayon small" src="./art/crayon/rps.png" alt="" /><span>猜拳奶茶</span></button>
+          <button class="secondary-action" @click="show('我们的回顾')"><Camera class="skin-icon" aria-hidden="true" /><img class="crayon small" src="./art/crayon/review.png" alt="" /><span>我们的回顾</span></button>
           <button @click="companions?.open('声音日记')">
-            <img class="crayon small" src="./art/crayon/voice.png" alt="" /><span>声音日记</span>
+            <Mic class="skin-icon" aria-hidden="true" /><img class="crayon small" src="./art/crayon/voice.png" alt="" /><span>声音日记</span>
           </button>
         </div>
         <div class="shortcuts">
-          <button v-for="sc in shortcuts" :key="sc.label" @click="companions?.open(sc.label)">
-            <img class="crayon sc-icon" :src="sc.icon" alt="" /><span>{{ sc.label }}</span>
+          <button v-for="(sc,i) in shortcuts" :key="sc.label" @click="companions?.open(sc.label)">
+            <component :is="shortcutIcons[i]" class="skin-icon" aria-hidden="true" /><img class="crayon sc-icon" :src="sc.icon" alt="" /><span>{{ sc.label }}</span>
           </button>
         </div>
         <p class="note" v-for="m in moods.filter((m) => m.body)" :key="m.uid">
@@ -850,18 +866,18 @@ onUnmounted(() => {
       <template v-else>
         <div class="tabs" role="group" aria-label="回忆分类">
           <button
-            v-for="tab in ['日历', '双人日记', '问答', '信件', '收藏']"
+            v-for="(tab,index) in ['日历', '双人日记', '问答', '信件', '收藏']"
             :key="tab"
             :aria-pressed="filter === tab"
             :class="{ active: filter === tab }"
             @click="filter = tab"
           >
-            <Sketch :name="tab" :filled="tab === filter" />{{ tab }}
+            <component :is="memoryIcons[index]" aria-hidden="true" />{{ tab }}
           </button>
         </div>
         <div class="memory-entries">
-          <button @click="show('照片墙')"><img class="crayon small" src="./art/crayon/review.png" alt="" /><span>照片墙</span></button>
-          <button @click="show('愿望清单')"><img class="crayon small" src="./art/crayon/mood.png" alt="" /><span>愿望清单</span></button>
+          <button @click="show('照片墙')"><Images class="skin-icon" aria-hidden="true" /><img class="crayon small" src="./art/crayon/review.png" alt="" /><span>照片墙</span></button>
+          <button @click="show('愿望清单')"><Star class="skin-icon" aria-hidden="true" /><img class="crayon small" src="./art/crayon/mood.png" alt="" /><span>愿望清单</span></button>
         </div>
         <template v-if="filter === '日历'">
           <section class="calendar" :class="'cal-' + calBg">
@@ -992,14 +1008,14 @@ onUnmounted(() => {
           <p class="world-hint">点一点我们，陪你待一会儿</p>
         </div>
       </Transition>
-      <Teleport to="body"><Chat v-if="chatOpen" @exit="chatOpen = false" /></Teleport>
+      <Teleport to="body"><Chat v-if="chatOpen" @preview-skin="previewSkin = $event" @exit="chatOpen = false" /></Teleport>
       <Teleport to="body"><nav v-if="!panel && !inside && !immersive && !companions?.page">
         <button :class="{ active: !page && !chatOpen }" @click="chatOpen = false; go(0)">
-          <img class="nav-icon" src="./art/crayon/home.png" alt="" />今天</button
+          <House class="nav-glyph" aria-hidden="true" />今天</button
         ><button :class="{ active: chatOpen }" @click="chatOpen = true; chatUnread = 0">
-          <span class="nav-chat"><img class="nav-icon" src="./art/crayon/chat-emoji.png" alt="" /><i v-if="chatUnread" class="red-dot">{{ chatUnread }}</i></span>聊天</button
+          <span class="nav-chat"><MessageCircle class="nav-glyph" aria-hidden="true" /><i v-if="chatUnread" class="red-dot">{{ chatUnread }}</i></span>聊天</button
         ><button :class="{ active: page && !chatOpen }" @click="chatOpen = false; go(1)">
-          <img class="nav-icon" src="./art/crayon/review.png" alt="" />回忆
+          <BookOpen class="nav-glyph" aria-hidden="true" />回忆
         </button>
       </nav></Teleport>
       <Room

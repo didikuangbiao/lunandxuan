@@ -1,0 +1,772 @@
+/* Shared surfaces apply to the document, including body teleports. */
+html[data-skin] {
+  --surface: #fff6ed;
+  --tile: #fffdf9;
+  --type: #533c35;
+  --sub: #805f54;
+  --key: #ae473c;
+  --tint: #ffe3d7;
+  --line: #e8cbb9;
+  --edge: 1px solid var(--line);
+  --round: 24px;
+  --lift: 0 7px 24px #6a38210d;
+  --wall: radial-gradient(ellipse at top right, #ffdbcf, transparent 54%);
+  --ink: var(--type);
+  --ink-2: var(--sub);
+  --ink-3: var(--sub);
+  --paper: var(--surface);
+  --card: var(--tile);
+  --glass: var(--tile);
+  --red: var(--key);
+  --accent: var(--key);
+  --hairline: var(--line);
+  --shadow: var(--lift);
+  --shadow-soft: var(--lift);
+}
+html[data-skin="B"] {
+  --surface: #f7f8f6;
+  --tile: white;
+  --type: #163626;
+  --sub: #4e6659;
+  --key: #20573c;
+  --line: #d7e3da;
+  --tint: #dfede1;
+  --round: 14px;
+  --lift: none;
+  --wall: none;
+}
+html[data-skin="C"] {
+  --surface: #d7edf4;
+  --tile: #ffffffdd;
+  --type: #153e55;
+  --sub: #375d70;
+  --key: #116580;
+  --tint: #d5f1f6;
+  --line: #fff;
+  --round: 28px;
+  --lift: 0 9px 25px #135d8214;
+  --wall:
+    linear-gradient(#d7edf4 5%, #e8fafcd9 54%, #fff1dbbd),
+    url("./art/scene-sea.jpg") center/cover;
+}
+html[data-skin="D"] {
+  --surface: #fffdf3;
+  --tile: #fffef9;
+  --type: #493b35;
+  --sub: #77594d;
+  --key: #a43b28;
+  --line: #decfb5;
+  --tint: #fff0ac;
+  --round: 5px;
+  --lift: 2px 4px 0 #7a54341a;
+  --wall: repeating-linear-gradient(transparent 0 27px, #eee5d4 27px 28px);
+}
+html[data-skin="E"] {
+  --surface: #101a39;
+  --tile: #1b2a50;
+  --type: #f1f4ff;
+  --sub: #bdccec;
+  --key: #ffda94;
+  --line: #46597d;
+  --tint: #293c65;
+  --round: 22px;
+  --lift: 0 10px 34px #04081630;
+  --wall:
+    linear-gradient(#0b173a55, #0b1430e6),
+    url("./art/stars-watercolor.jpg") center/cover;
+}
+html[data-skin="F"] {
+  --surface: #f1ecff;
+  --tile: white;
+  --type: #252235;
+  --sub: #48405e;
+  --key: #6031ab;
+  --line: #252235;
+  --tint: #ffdc43;
+  --edge: 2px solid var(--line);
+  --round: 16px;
+  --lift: 3px 4px 0 var(--line);
+  --wall: radial-gradient(#d4c6fc 1.4px, transparent 1.5px) 0 0/18px 18px;
+}
+html[data-skin],
+html[data-skin] body {
+  background: var(--surface);
+  color: var(--type);
+}
+html[data-skin] #app::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: var(--wall);
+  pointer-events: none;
+}
+.nav-glyph {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+}
+.emblem {
+  color: var(--key);
+  margin-right: 8px;
+  vertical-align: -4px;
+}
+.skin-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--key);
+  stroke-width: 1.75;
+}
+html[data-skin] .chat .photo-btn {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+html[data-skin] .chat input[type="file"] {
+  display: none;
+}
+html[data-skin] .chat .capsule-inner {
+  min-width: 64px;
+  justify-content: center;
+}
+html[data-skin] .chat .capsule-name {
+  flex: 0 1 auto;
+}
+html[data-skin] .chat .msgs {
+  --fade: linear-gradient(
+    transparent calc(var(--chat-top-clear) - 9px),
+    black var(--chat-top-clear)
+  );
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+}
+html[data-skin] .chat .chat-top {
+  isolation: isolate;
+}
+/* Important declarations in this layer take precedence over the old, unlayered mobile overrides. */
+@layer appearance {
+  html[data-skin] main:is(.today, .memories) {
+    background: transparent !important;
+    color: var(--type) !important;
+    position: relative;
+    padding-bottom: calc(112px + env(safe-area-inset-bottom)) !important;
+  }
+
+  html[data-skin] main > header {
+    margin: 0 0 16px !important;
+    color: var(--type) !important;
+  }
+  html[data-skin] main > header h1 {
+    color: var(--type) !important;
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+  html[data-skin] main > header :is(.icon, .status, .alert-count) {
+    background: var(--tile) !important;
+    color: var(--type) !important;
+    border: var(--edge) !important;
+  }
+  html[data-skin] main .hero {
+    background: transparent !important;
+    margin: 0 !important;
+  }
+  html[data-skin] main .hero .scene {
+    border: var(--edge) !important;
+    box-shadow: var(--lift) !important;
+    border-radius: var(--round) !important;
+  }
+  html[data-skin] main .hero .love {
+    margin: 4px 0 14px !important;
+    color: var(--type) !important;
+  }
+  html[data-skin] .love strong,
+  html[data-skin] main .link {
+    color: var(--key) !important;
+  }
+  html[data-skin]
+    main
+    :is(
+      .fortune,
+      .meet,
+      .love-label,
+      .love-unit,
+      .presence,
+      .empty,
+      .note,
+      .day-title,
+      .story-label,
+      .between h2
+    ) {
+    color: var(--sub) !important;
+  }
+  html[data-skin] main .hero .fortune {
+    margin: 12px 0 2px !important;
+  }
+  html[data-skin] main .moods {
+    gap: 10px 7px !important;
+    margin-top: 16px !important;
+  }
+  html[data-skin] main :is(.moods, .shortcuts, .memory-entries) button {
+    color: var(--type) !important;
+    gap: 7px !important;
+    font-weight: 600 !important;
+    min-width: 0 !important;
+  }
+  html[data-skin] main .moods button:nth-child(-n + 3),
+  html[data-skin] .memory-entries button {
+    background: var(--tile) !important;
+    border-radius: var(--round) !important;
+    box-shadow: var(--lift) !important;
+    border: var(--edge) !important;
+    padding: 12px 2px !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+  html[data-skin] main .moods button.primary-action {
+    background: var(--tint) !important;
+  }
+  html[data-skin] main .shortcuts {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: center;
+    gap: 12px 0 !important;
+  }
+  html[data-skin] main .shortcuts button {
+    width: 25% !important;
+    flex: 0 0 25% !important;
+  }
+  html[data-skin] main :is(.moods, .shortcuts, .memory-entries) img.crayon {
+    display: none !important;
+  }
+  html[data-skin] main .memory-entries {
+    display: flex !important;
+    gap: 12px !important;
+    margin: 16px 0 !important;
+  }
+  html[data-skin] .memory-entries button {
+    display: flex !important;
+    flex: 1 !important;
+    flex-direction: row !important;
+  }
+  html[data-skin] main .tabs {
+    display: flex !important;
+    overflow-x: auto;
+    gap: 4px !important;
+    margin: 0 !important;
+  }
+  html[data-skin] main .tabs button {
+    flex: auto;
+    white-space: nowrap;
+    color: var(--sub) !important;
+    padding: 8px 4px !important;
+    font-size: 13px !important;
+  }
+  html[data-skin] main .tabs button.active,
+  html[data-skin] .grid button.selected {
+    background: var(--tint) !important;
+    color: var(--type) !important;
+    font-weight: 800 !important;
+  }
+  html[data-skin]
+    main
+    :is(
+      .calendar,
+      .chapter,
+      .timeline button,
+      .sheet,
+      .polaroid,
+      .inbox button,
+      .actions button,
+      .world-confirm > div
+    ) {
+    color: var(--type) !important;
+    background: var(--tile) !important;
+    border: var(--edge) !important;
+    border-radius: var(--round) !important;
+    box-shadow: var(--lift) !important;
+  }
+  html[data-skin] main .calendar {
+    margin: 20px 0 10px !important;
+    padding: 14px !important;
+  }
+  html[data-skin] main .calendar .between {
+    border-radius: calc(var(--round) * 0.7) !important;
+    min-height: 68px !important;
+    margin: 0 !important;
+  }
+  html[data-skin] main .calendar .between :is(b, button) {
+    color: var(--type) !important;
+    background: var(--tile) !important;
+  }
+  html[data-skin] main .grid button {
+    color: var(--type) !important;
+  }
+  html[data-skin] main .grid button:disabled {
+    opacity: 0.38 !important;
+  }
+  html[data-skin] .sheet :is(input, textarea, select) {
+    background: var(--surface) !important;
+    color: var(--type) !important;
+  }
+  html[data-skin] main .sheet {
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+  }
+  html[data-skin] .sheet > .between h2 {
+    color: var(--type) !important;
+  }
+  html[data-skin] body > nav {
+    z-index: 80;
+    width: min(300px, calc(100% - 54px));
+    color: var(--type) !important;
+    background: var(--tile) !important;
+    border: var(--edge) !important;
+    box-shadow: var(--lift) !important;
+  }
+  html[data-skin] body > nav button {
+    color: var(--sub) !important;
+  }
+  html[data-skin] body > nav button.active {
+    background: var(--tint) !important;
+    color: var(--type) !important;
+  }
+  html[data-skin] .nav-chat {
+    display: grid;
+    place-items: center;
+  }
+  html:is([data-skin="A"], [data-skin="D"])
+    main
+    :is(.moods, .shortcuts, .memory-entries)
+    img.crayon {
+    display: block !important;
+    width: 33px !important;
+    height: 33px !important;
+  }
+  html:is([data-skin="A"], [data-skin="D"]) .skin-icon {
+    display: none !important;
+  }
+  html[data-skin="A"] .hero .scene {
+    border: 5px solid white !important;
+    border-radius: 36px 36px 14px 14px !important;
+  }
+  html[data-skin="A"] .moods button:nth-child(2) {
+    transform: translateY(-5px);
+  }
+  html[data-skin="A"] .calendar {
+    border: 5px solid white !important;
+  }
+  html[data-skin="A"] .timeline button:nth-child(odd) {
+    transform: rotate(-1deg);
+  }
+  html[data-skin="B"] main .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  html[data-skin="B"] main .hero .love {
+    justify-content: flex-start !important;
+  }
+  html[data-skin="B"] main .hero .scene {
+    background: url("./art/quiet-hills.svg") center/cover !important;
+    width: 100%;
+    height: clamp(200px, 27vh, 300px) !important;
+  }
+  html[data-skin="B"] main .moods button:nth-child(-n + 3) {
+    flex-direction: row !important;
+    font-size: 13px !important;
+  }
+  html[data-skin="B"] .memory-entries button {
+    border-radius: 0 !important;
+    border-width: 0 0 1px !important;
+    background: none !important;
+  }
+  html[data-skin="B"] main .timeline button {
+    border-width: 0 0 1px !important;
+    border-radius: 0 !important;
+  }
+  html[data-skin="C"] main .hero .scene {
+    background: url("./art/scene-sea.jpg") center/cover !important;
+    border-radius: 64px 64px 24px 24px !important;
+  }
+  html[data-skin] main .moods button:nth-child(n + 4) {max-height:none!important;}
+  html[data-skin="C"] .moods button:nth-child(n + 4) .skin-icon {
+    flex: none !important;
+    background: #ffffffbc;
+    border-radius: 50%;
+    padding: 5px !important;
+    width: 32px !important;
+    height: 32px !important;
+    box-sizing: border-box !important;
+  }
+  html[data-skin="C"] .calendar {
+    border: 5px solid white !important;
+  }
+  html[data-skin="C"] .timeline button {
+    border: 5px solid white !important;
+    border-radius: 6px !important;
+    transform: rotate(0.65deg);
+  }
+  html[data-skin="D"] main .hero .scene {
+    background: url("./art/meadow.jpg") center/cover !important;
+    border: 6px solid white !important;
+    transform: rotate(-0.6deg);
+  }
+  html[data-skin="D"] main .hero .love,
+  html[data-skin="D"] main .calendar {
+    position: relative;
+  }
+  html[data-skin="D"] .hero .love::after,
+  html[data-skin="D"] .calendar::after {
+    content: "";
+    position: absolute;
+    top: -10px;
+    left: 43%;
+    width: 56px;
+    height: 17px;
+    background: repeating-linear-gradient(
+      45deg,
+      #fac19cbf 0 5px,
+      #ffdabecc 5px 10px
+    );
+    transform: rotate(-5deg);
+    pointer-events: none;
+  }
+  html[data-skin="D"] .moods button:nth-child(odd),
+  html[data-skin="D"] .memory-entries button:first-child {
+    transform: rotate(-2deg);
+  }
+  html[data-skin="D"] .memory-entries button:last-child {
+    background: #fce0dc !important;
+    transform: rotate(2deg);
+  }
+  html[data-skin="D"] .timeline button:nth-child(even) {
+    background: #fff6c5 !important;
+  }
+  html[data-skin="E"] main .hero .scene {
+    background: url("./art/scene-night.jpg") center/cover !important;
+    border-radius: 48% 48% 22px 22px / 24% 24% 22px 22px !important;
+  }
+  html[data-skin="E"] main .moods button:nth-child(-n + 3) {
+    border-radius: 44px !important;
+  }
+  html[data-skin="E"] main .calendar .between {
+    background-position: center 40% !important;
+  }
+  html[data-skin="E"] .timeline {
+    border-left: 1px dashed #9da9cc;
+    margin-left: 6px;
+    padding-left: 18px;
+  }
+  html[data-skin="E"] .timeline button {
+    position: relative;
+  }
+  html[data-skin="E"] .timeline button::before {
+    content: "✦";
+    position: absolute;
+    left: -26px;
+    color: var(--key);
+  }
+  html[data-skin="E"] main button.primary {
+    background: #ffda94 !important;
+    color: #162348 !important;
+  }
+  html[data-skin="E"] main .sheet {
+    color-scheme: dark;
+  }
+  html[data-skin="F"] main .hero .scene {
+    background: url("./art/comic-park.svg") center/cover !important;
+  }
+  html[data-skin="F"] .skin-icon,
+  html[data-skin="F"] .nav-glyph {
+    color: var(--type) !important;
+    stroke-width: 2.5 !important;
+    fill: #c3acff !important;
+  }
+  html[data-skin="F"] main .moods button:first-child,
+  html[data-skin="F"] .memory-entries button:last-child {
+    background: #c4afff !important;
+  }
+  html[data-skin="F"] main .hero .love {
+    width: fit-content;
+    margin: 6px auto 16px !important;
+    padding: 6px 16px !important;
+    background: var(--tint) !important;
+    border: var(--edge);
+    border-radius: 22px;
+    box-shadow: var(--lift);
+    transform: rotate(-2deg);
+  }
+  html[data-skin="F"] main .love strong {
+    color: var(--type) !important;
+    font-size: 29px !important;
+  }
+  html[data-skin="F"] main .calendar .between {
+    border: var(--edge);
+    filter: saturate(1.4);
+  }
+  html[data-skin="F"] main .calendar .between b {
+    background: var(--tint) !important;
+    border: var(--edge);
+    transform: rotate(-3deg);
+  }
+  html[data-skin="F"] .timeline button:nth-child(even) {
+    background: #ded5ff !important;
+    transform: rotate(1deg);
+  }
+
+  html[data-skin] main .hero .scene {
+    height: clamp(244px, 34dvh, 366px) !important;
+    min-height: 0 !important;
+    aspect-ratio: auto !important;
+  }
+  html[data-skin] main .hero .scene :is(.sky-label, .tag, .enter-world) {
+    color: var(--type) !important;
+    background: var(--tile) !important;
+  }
+  html[data-skin] main .hero .scene .tag {
+    white-space: nowrap;
+  }
+  html[data-skin] main .shortcuts .skin-icon,
+  html[data-skin] main .memory-entries .skin-icon {
+    color: var(--key) !important;
+  }
+  html[data-skin] .grid button.selected::before {
+    display: none !important;
+  }
+  html[data-skin] main .tabs button {
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px !important;
+    border-radius: var(--round) !important;
+  }
+  html[data-skin] main .tabs svg {
+    width: 21px !important;
+    height: 21px !important;
+    color: currentColor !important;
+  }
+  html[data-skin] .calendar .rings {
+    display: none !important;
+  }
+  html:is([data-skin="A"], [data-skin="D"]) .calendar .rings {
+    display: flex !important;
+  }
+  html[data-skin] main .calendar .grid {
+    margin: 8px 0 !important;
+  }
+  html[data-skin] main .calendar .legend {
+    display: flex;
+    gap: 10px !important;
+    flex-wrap: wrap;
+  }
+  html[data-skin] body:has(> nav):not(:has(.chat))::after {
+    content: "";
+    position: fixed;
+    inset: auto 0 0;
+    height: calc(96px + env(safe-area-inset-bottom));
+    z-index: 35;
+    pointer-events: none;
+    background: linear-gradient(transparent, var(--surface) 40%);
+  }
+  html[data-skin] main .sheet :is(button.link, label, h3) {
+    color: var(--type) !important;
+  }
+  html[data-skin] main .sheet button:not(.primary):not(.link):not(.icon) {
+    color: var(--type) !important;
+    background-color: var(--tint) !important;
+  }
+  html[data-skin] .theme-overlay .theme-panel {
+    color: var(--type) !important;
+    background: var(--tile) !important;
+  }
+  html[data-skin] .theme-overlay :is(.theme-head button, [data-theme-cancel]) {
+    color: var(--type) !important;
+    background: var(--tile) !important;
+  }
+  html[data-skin="B"] main .tabs button {
+    border-radius: 0 !important;
+    background: none !important;
+    flex-direction: row;
+  }
+  html[data-skin="B"] main .tabs button.active {
+    border-bottom: 2px solid var(--key) !important;
+  }
+  html[data-skin="B"] main .tabs svg {
+    display: none !important;
+  }
+  html[data-skin="B"] main .grid button.selected {
+    background: var(--key) !important;
+    color: white !important;
+    border-radius: 10px !important;
+  }
+  html:is([data-skin="C"], [data-skin="E"]) main .hero .scene .enter-world {
+    top: 35px !important;
+    left: 26px !important;
+  }
+  html:is([data-skin="C"], [data-skin="E"]) main .hero .scene .sky-label {
+    top: 35px !important;
+    right: 26px !important;
+  }
+  html[data-skin="C"] main .calendar .between {
+    min-height: 96px !important;
+    background-position: center 42% !important;
+  }
+  html[data-skin="C"] main .memory-entries button {
+    border-radius: 32px 12px !important;
+  }
+  html[data-skin="D"] main .grid button.selected {
+    border: 2px dashed var(--key) !important;
+    transform: rotate(-6deg);
+  }
+  html[data-skin="D"] main .tabs button.active {
+    background: linear-gradient(
+      transparent 56%,
+      #ffe495 56% 90%,
+      transparent 90%
+    ) !important;
+  }
+  html[data-skin="E"] main .hero .scene .sunmoon {
+    display: none !important;
+  }
+  html[data-skin="E"] main .hero .scene .letter {
+    mix-blend-mode: normal !important;
+    background: #ffefce;
+    border-radius: 50%;
+    padding: 4px;
+  }
+  html[data-skin="E"] main .grid button.selected {
+    background: var(--key) !important;
+    color: var(--surface) !important;
+  }
+  html[data-skin="E"] main .calendar {
+    background: #132343d9 !important;
+  }
+  html[data-skin="E"] main .calendar .between {
+    background-blend-mode: soft-light !important;
+    background-color: #4d5a89 !important;
+  }
+  html[data-skin="E"] .theme-overlay [data-theme-use] {
+    background: var(--key) !important;
+    color: var(--surface) !important;
+  }
+  html[data-skin="F"] main .grid button.selected,
+  html[data-skin="F"] main .tabs button.active {
+    border-radius: 12px !important;
+    border: var(--edge) !important;
+    box-shadow: 2px 2px 0 var(--line) !important;
+  }
+  html[data-skin="F"] main .tabs svg {
+    stroke-width: 2.5;
+  }
+  html[data-skin="F"] main .calendar .between {
+    background-blend-mode: luminosity !important;
+    background-color: #b899ff !important;
+  }
+
+  html[data-skin="B"] .memories .calendar {
+    border: 0 !important;
+    padding: 4px !important;
+    background: transparent !important;
+  }
+  html[data-skin="B"] main .calendar .between {
+    background-size: 0 !important;
+    justify-content: flex-start !important;
+    min-height: 48px !important;
+  }
+  html[data-skin="B"] .calendar .between b {
+    order: -1;
+    margin-right: auto;
+    font-size: 20px !important;
+    background: none !important;
+    padding: 0 !important;
+  }
+  html[data-skin="B"] .memories .grid button {
+    border-radius: 0 !important;
+    border-top: 1px solid var(--line) !important;
+  }
+  html[data-skin="D"] .memories .calendar {
+    padding-left: 24px !important;
+    background:
+      linear-gradient(
+        to right,
+        transparent 15px,
+        #e9787877 15px 16px,
+        transparent 16px
+      ),
+      var(--tile) !important;
+  }
+  html[data-skin="C"] main .calendar .between {
+    background-image:
+      linear-gradient(#ffffff1a, #0088aa12), url("./art/scene-sea.jpg") !important;
+  }
+  html[data-skin="C"] .calendar.cal-autumn .between {
+    background-image: url("./art/scene-autumn.jpg") !important;
+  }
+  html[data-skin="C"] .calendar.cal-winter .between {
+    background-image: url("./art/scene-snow.jpg") !important;
+  }
+  html[data-skin="C"] .calendar.cal-summer .between {
+    background-position: center 80% !important;
+  }
+  html[data-skin="E"] .memories .tabs button.active {
+    color: var(--key) !important;
+  }
+  html[data-skin="E"] .memories .calendar .between {
+    border-bottom: 1px solid var(--line);
+    border-radius: 0 !important;
+  }
+  html[data-skin="F"] main .calendar .grid {
+    gap: 0 !important;
+    border: 1px solid var(--type);
+  }
+  html[data-skin="F"] main .calendar .grid :is(button, small) {
+    border: 1px solid var(--type) !important;
+    border-radius: 0 !important;
+  }
+  html[data-skin="F"] main .calendar .grid small {
+    background: #dfd3ff;
+    padding: 5px 0 !important;
+  }
+  html[data-skin="F"] main .calendar .grid button:disabled {
+    opacity: 1 !important;
+    color: #aba7ba !important;
+  }
+  html[data-skin="F"] main .calendar .grid button.selected {
+    box-shadow: none !important;
+  }
+  html[data-skin="F"] main .hero .scene .sunmoon {
+    filter: drop-shadow(2px 3px 0 #252235);
+  }
+  html[data-skin="F"] main .shortcuts .skin-icon {
+    fill: #ffdc43 !important;
+  }
+  html[data-skin="F"] main .timeline button {
+    border-radius: 3px !important;
+  }
+  html[data-skin="B"] main .hero .scene .sunmoon {
+    display: none !important;
+  }
+  html[data-skin="C"] main .hero .scene .sunmoon {
+    right: 38% !important;
+    left: auto !important;
+  }
+  html[data-skin="E"] .hero .scene .letter {
+    filter: brightness(1.4);
+  }
+  @media (max-width: 380px) {
+    html[data-skin] main:not(.guest) {
+      padding-inline: 12px !important;
+    }
+    html[data-skin] main > header {
+      gap: 4px !important;
+    }
+    html[data-skin] .emblem {
+      display: none;
+    }
+    html[data-skin] main .tabs button {
+      font-size: 12px !important;
+    }
+  }
+}

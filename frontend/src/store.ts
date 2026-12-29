@@ -118,6 +118,9 @@ export const useHome = defineStore("home", () => {
         data.letters = cache.merge("letters", data.letters, loaded(before?.letters), data.pages?.letters);
         if (data.life)
           data.life.keepsakes = cache.merge("keepsakes", data.life.keepsakes, loaded(before?.life?.keepsakes), data.life.keepsakes_page);
+        // A poll begun before a theme save may arrive after it.
+        if (same && before?.chatTheme && before.chatTheme.rev > (data.chatTheme?.rev ?? -1))
+          data.chatTheme = before.chatTheme;
         state.value = data;
         error.value = "";
         if (

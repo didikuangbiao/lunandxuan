@@ -14,7 +14,7 @@ async function enter(uid, viewport, longName = false, mockVv = false) {
       addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
       removeEventListener: (t, f) => { listeners[t] = (listeners[t] || []).filter((x) => x !== f); } };
     Object.defineProperty(window, "visualViewport", { configurable: true, get: () => vv });
-    window.__setVvHeight = (h) => { vv.height = h; (listeners.resize || []).forEach((f) => f()); };
+    window.__setVvHeight = (h, top = 0) => { vv.height = h; vv.offsetTop = top; (listeners.resize || []).forEach((f) => f()); };
   }, viewport.height);
   const p = await context.newPage();
   p.setDefaultTimeout(9000);
@@ -45,12 +45,13 @@ async function openChat(p) {
 
 try {
   const b = await enter(2, { width: 390, height: 844 });
-  for (let i = 0; i < 30; i++) await send(b, "布局消息" + i);
+  const tag = "布局" + Date.now().toString(36) + "-";
+  for (let i = 0; i < 30; i++) await send(b, tag + i);
 
   // --- phone: floating capsule, transparent header, sides scrollable ---
   const a = await enter(1, { width: 390, height: 844 }, true, true);
   await openChat(a);
-  await a.locator(".chat .row").filter({ hasText: "布局消息29" }).waitFor();
+  await a.locator(".chat .row").filter({ hasText: tag + 29 }).waitFor();
   const phone = await a.evaluate(() => {
     const q = (s) => document.querySelector(s);
     const rect = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; };
@@ -137,10 +138,61 @@ try {
   assert.ok(Math.abs(kb.open.chatH - (kb.inner - 336)) < 2, "chat sized to visual viewport");
   assert.ok(kb.closed.padBottom > kb.open.padBottom, "keyboard closed restores nav reserve once");
 
+  // Sample intermediate frames too. Safari pans the visual viewport
+  // during focus and sends multiple events while candidates appear.
+  const original = await a.locator(".chat").getAttribute("data-theme");
+  for (const theme of "ABCDEF") {
+    const motion = await a.evaluate(async theme => {
+      // Exercise each skin's actual CSS without changing account preferences.
+      document.querySelector(".chat").dataset.theme = theme;
+      const list = document.querySelector(".msgs");
+      const footer = document.querySelector(".chat footer");
+      const input = footer.querySelector("input");
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      input.focus();
+      list.scrollTop = list.scrollHeight;
+      await frame();
+      const frames = [];
+      for (const h of [844,790,735,710,540,485,530,720,765,844]) {
+        const top = Math.round((844-h)*0.55);
+        window.__setVvHeight(h,top);
+        await frame();
+        frames.push({h, bottom:footer.getBoundingClientRect().bottom-top,
+          head:document.querySelector(".chat header").getBoundingClientRect().top-top,
+          gap:list.scrollHeight-list.clientHeight-list.scrollTop});
+      }
+      list.scrollTop = 320;
+      await frame();
+      const history = list.scrollTop;
+      for (const h of [510,470,844]) {
+        window.__setVvHeight(h);
+        await frame();
+      }
+      input.blur();
+      return {theme, frames, drift:list.scrollTop-history,
+        locked:getComputedStyle(document.documentElement).overflowY};
+    }, theme);
+    for (const [i,f] of motion.frames.entries()) {
+      const prev = motion.frames[i-1];
+      assert.ok(Math.abs(f.head)<2 && f.bottom <= f.h && Math.abs(f.gap)<2, JSON.stringify(motion));
+      if (prev) assert.ok(f.h < prev.h ? f.bottom <= prev.bottom+1 : f.bottom >= prev.bottom-1, JSON.stringify(motion));
+    }
+    assert.ok(Math.abs(motion.drift)<2);
+    assert.equal(motion.locked,"hidden");
+  }
+  await a.locator(".chat").evaluate((el,t) => el.dataset.theme=t, original);
+  await a.locator(".chat [aria-label='表情']").click();
+  await a.locator(".chat .stickers").waitFor();
+  await a.locator(".chat footer input").focus();
+  await a.locator(".chat .stickers").waitFor({state:"detached"});
+  await a.locator(".chat-back").click();
+  await a.locator(".chat").waitFor({state:"detached"});
+  assert.equal(await a.evaluate(() => document.documentElement.classList.contains("chat-locked")), false);
+
   // --- wide: 820 column centred, background full width ---
   const wide = await enter(1, { width: 1920, height: 920 });
   await openChat(wide);
-  await wide.locator(".chat .row").filter({ hasText: "布局消息29" }).waitFor();
+  await wide.locator(".chat .row").filter({ hasText: tag + 29 }).waitFor();
   const w = await wide.evaluate(() => {
     const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width, top: r.top, bottom: r.bottom }; };
     const rows = [...document.querySelectorAll(".chat .row")];

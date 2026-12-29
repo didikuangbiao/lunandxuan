@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { Image as Photo } from "lucide-vue-next";
 import { useHome } from "./store";
-import { chatReserve, keyboardOpen } from "./viewport";
+import { navReserve, keyboardOpen } from "./viewport";
 import { ChatSync } from "./chatSync";
 import { RecorderSession } from "./recorderSession";
 import { HistoryDurations, VoiceTimer, resolveDurationMs, voiceBars, voiceLabel, voiceSeconds, voiceWidth } from "./voiceDuration";
 const home = useHome();
 const s = home.state!;
 const peer = s.users.find((u: any) => u.id !== s.me);
-const meName = s.users.find((u: any) => u.id === s.me)?.name || "我";
 type Msg = { id: number; uid: number; kind: string; body: string; created: number; duration_ms?: number | null };
 const syncState = new ChatSync();
 const msgs = ref<Msg[]>([]);
@@ -130,6 +130,7 @@ async function useTheme(){
     // request was in flight: keep the newest saved theme (rev
     // guard), close onto it rather than overwriting it.
     applySavedTheme(d.theme, d.rev || 0);
+    home.state.chatTheme = {theme:savedTheme.value, rev:themeRev.value};
     previewTheme.value=""; themeMsg.value="";
     closeThemes();
     restoreScrollState(anchor);
@@ -171,7 +172,7 @@ watch(showThemes, (open) => {
   }
   document.body.classList.toggle("chat-theme-open", open);
 });
-const showPlus = ref(false);
+const picker = ref<HTMLInputElement>();
 const voiceMode = ref(false);
 const box = ref<HTMLElement>();
 const stickers = ["bear-happy","bear-hug","bear-kiss","bear-dance","bunny-happy","bunny-hug","bunny-kiss","bunny-dance","bear-heart","bunny-heart","bear-thumb","bunny-thumb"];
@@ -447,6 +448,9 @@ const vvBox = ref<{ height: number; top: number } | null>(null);
 const topClear = ref(64);
 const footerH = ref(72);
 let maxVvHeight = 0;
+let navHeight = 0;
+let transitioning = false;
+let settleTimer = 0;
 let raf = 0;
 let savedScrollY = 0;
 function navTop() {
@@ -469,32 +473,57 @@ function applyViewport() {
   raf = 0;
   const el = root.value;
   if (!el) return;
-  // Save stick-to-bottom / first-visible anchor BEFORE layout changes.
-  const anchor = captureScrollState();
+  // Only height changes here. Keep scrollTop for history, or follow the
+  // bottom before the next paint. Delayed restores race the next resize.
+  const list = box.value;
+  const pinned = list && list.scrollHeight - list.clientHeight - list.scrollTop <= 3;
   const vv = window.visualViewport;
-  if (!vv) { // fallback: CSS 100dvh + measured reserve
-    reserve.value = chatReserve(0, 0, window.innerHeight, navTop());
-    el.style.removeProperty("height");
-    el.style.removeProperty("top");
-    vvBox.value = null;
-    document.body.classList.remove("chat-kb");
-    measureChrome();
-    restoreScrollState(anchor);
-    return;
+  const height = vv?.height || window.innerHeight;
+  const top = Math.max(0, vv?.offsetTop || 0);
+  const focused = el.querySelector("footer input:focus");
+  maxVvHeight = Math.max(maxVvHeight, height);
+  const shrink = maxVvHeight - height;
+  // Start giving up nav space on the first keyboard frame. Crossing
+  // the 120px detection threshold must never move the composer down.
+  transitioning = shrink > 1 && (!!focused || transitioning || keyboardOpen(maxVvHeight, height));
+  document.body.classList.toggle("chat-kb", transitioning);
+  if (!transitioning) {
+    navHeight = navReserve(window.innerHeight, navTop());
+    if (!focused) maxVvHeight = height;
   }
-  maxVvHeight = Math.max(maxVvHeight, vv.height);
-  const open = keyboardOpen(maxVvHeight, vv.height);
-  el.style.height = vv.height + "px";
-  el.style.top = vv.offsetTop + "px";
-  vvBox.value = { height: vv.height, top: vv.offsetTop };
-  document.body.classList.toggle("chat-kb", open);
-  reserve.value = chatReserve(maxVvHeight, vv.height, window.innerHeight, navTop());
+  reserve.value = Math.max(0, navHeight - (transitioning ? shrink : 0));
+  el.style.height = height + "px";
+  el.style.top = top + "px";
+  vvBox.value = { height, top };
   measureChrome();
-  restoreScrollState(anchor);
+  if (pinned) void nextTick(() => {
+    if (list.isConnected) list.scrollTop = list.scrollHeight;
+  });
 }
 function scheduleViewport() {
   if (!raf) raf = requestAnimationFrame(applyViewport);
+  // Safari can finish panning after its last resize/blur notification.
+  clearTimeout(settleTimer);
+  settleTimer = window.setTimeout(() => {
+    if (stopped) return;
+    const h = window.visualViewport?.height || window.innerHeight;
+    if (!keyboardOpen(maxVvHeight, h) && !root.value?.querySelector("footer input:focus")) {
+      maxVvHeight = h;
+    }
+    if (!raf) raf = requestAnimationFrame(applyViewport);
+  }, 350);
 }
+function focusComposer() {
+  showEmoji.value = false;
+  scheduleViewport();
+}
+watch([showEmoji, voiceMode], () => {
+  const anchor = captureScrollState();
+  if (anchor?.wasBottom) void nextTick(() => {
+    if (box.value) box.value.scrollTop = box.value.scrollHeight;
+  });
+  scheduleViewport();
+});
 function onVisible() {
   if (document.visibilityState === "visible") scheduleViewport();
 }
@@ -517,7 +546,7 @@ async function deliver(snap:Snap):Promise<boolean>{
 async function send(kind="text", body=text.value, file?:File, duration_ms?:number){
   const snap:Snap={kind,body,file,id:crypto.randomUUID(),duration_ms};
   if(kind==="text"){ if(!body.trim()) return; if(text.value===body) text.value=""; }
-  showEmoji.value=showPlus.value=false;
+  showEmoji.value=false;
   if(!(await deliver(snap))){ if(!stopped){ failed.value.push(snap); home.toast("没发出去，点重试"); } }
   else if(!stopped) void load();
 }
@@ -527,7 +556,7 @@ async function retry(i:number){
   else if(!stopped) home.toast("还是没发出去，检查网络");
 }
 function onEnter(e:KeyboardEvent){ if(e.isComposing||(e as any).keyCode===229) return; void send(); }
-function onFile(e:Event){ const f=(e.target as HTMLInputElement).files?.[0]; if(f) void send("image","",f); (e.target as HTMLInputElement).value=""; }
+function onFile(e:Event){ const f=(e.target as HTMLInputElement).files?.[0]; (e.target as HTMLInputElement).value=""; if(f) void send("image","",f); }
 // press-and-hold recording: release sends, slide up cancels
 let rec:MediaRecorder|null=null, stream:MediaStream|null=null, chunks:Blob[]=[];
 let recCancelled=false, recStartY=0, recTimer=0, starting=false;
@@ -643,6 +672,7 @@ onMounted(() => {
   window.addEventListener("online", onOnline);
   window.addEventListener("focus", pullState);
   savedScrollY = window.scrollY;
+  document.documentElement.classList.add("chat-locked");
   nextTick(applyViewport);
   window.visualViewport?.addEventListener("resize", scheduleViewport);
   window.visualViewport?.addEventListener("scroll", scheduleViewport);
@@ -662,6 +692,8 @@ onUnmounted(() => {
   document.querySelector("body > nav")?.removeAttribute("inert");
   document.body.classList.remove("chat-theme-open");
   if (raf) cancelAnimationFrame(raf);
+  clearTimeout(settleTimer);
+  document.documentElement.classList.remove("chat-locked");
   window.visualViewport?.removeEventListener("resize", scheduleViewport);
   window.visualViewport?.removeEventListener("scroll", scheduleViewport);
   window.removeEventListener("resize", scheduleViewport);
@@ -670,15 +702,16 @@ onUnmounted(() => {
   document.body.classList.remove("chat-kb");
   window.scrollTo(0, savedScrollY);
 });
-const emit = defineEmits(["exit"]);
+const emit = defineEmits(["exit","previewSkin"]);
+watch(previewTheme, id => emit("previewSkin", id));
 function emitExit(){ emit("exit"); }
 </script>
 <template>
   <div ref="root" class="chat" :data-theme="theme()" :style="{ '--chat-reserve': reserve + 'px', '--chat-top-clear': topClear + 'px', '--chat-footer-h': footerH + 'px' }">
     <header class="chat-top">
       <button type="button" class="chat-back" aria-label="返回" @click="$emit('exit')"><span class="chat-back-inner" aria-hidden="true">‹</span></button>
-      <button ref="capsuleBtn" type="button" class="capsule" aria-haspopup="dialog" :aria-expanded="showThemes" @click="openThemes" :aria-label="`${peer?.name || ''}，我们的聊天`" :title="peer?.name || ''">
-        <span class="capsule-inner"><img class="capsule-avatar" :src="stickerUrl(peer?.id === 1 ? 'bear-idle' : 'bunny-idle')" alt="" /><b class="capsule-name">{{ peer?.name }}</b><small>我们的聊天</small></span>
+      <button ref="capsuleBtn" type="button" class="capsule" aria-haspopup="dialog" :aria-expanded="showThemes" @click="openThemes" :aria-label="`${peer?.name || ''}，切换外观`" :title="peer?.name || ''">
+        <span class="capsule-inner"><b class="capsule-name">{{ peer?.name }}</b></span>
       </button>
       <span class="chat-top-spacer" aria-hidden="true"><span class="moon"></span></span>
     </header>
@@ -688,7 +721,6 @@ function emitExit(){ emit("exit"); }
         <div class="row" :data-id="m.id" :data-kind="m.kind" :class="{ mine: m.uid === s.me, cont: isCont(i), 'group-first': !isCont(i) }">
           <img class="avatar" :src="stickerUrl(m.uid === 1 ? 'bear-idle' : 'bunny-idle')" alt="" />
           <div class="msg-col">
-          <span class="sig">{{ m.uid === s.me ? meName : peer?.name }}</span>
           <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image', voice: m.kind === 'voice', text: m.kind === 'text' }">
             <span class="tape" aria-hidden="true"></span>
             <img v-if="m.kind === 'sticker'" :src="stickerUrl(m.body)" alt="贴纸" />
@@ -710,20 +742,16 @@ function emitExit(){ emit("exit"); }
     <div v-if="showEmoji" class="panel stickers">
       <button v-for="n in stickers" :key="n" @click="send('sticker', n)"><img :src="stickerUrl(n)" alt="" /></button>
     </div>
-    <div v-if="showPlus" class="panel plus">
-      <label><img class="chat-icon" src="./art/crayon/review.png" alt="" /> 图片<input type="file" accept="image/*" hidden @change="onFile" /></label>
-      <button @click="send('text', '❤️')">❤️ 爱心</button>
-    </div>
     <Teleport to="body">
     <div v-if="showThemes" class="theme-overlay" :data-theme="theme()"
       :style="vvBox ? { top: vvBox.top + 'px', height: vvBox.height + 'px' } : undefined"
       @click.self="cancelThemes">
-    <div ref="themePanel" class="theme-panel" role="dialog" aria-modal="true" aria-label="聊天外观" tabindex="-1">
-      <div class="theme-head"><b>聊天外观</b><button type="button" data-theme-close :disabled="savingTheme" @click="cancelThemes" aria-label="关闭">✕</button></div>
+    <div ref="themePanel" class="theme-panel" role="dialog" aria-modal="true" aria-label="全站外观" tabindex="-1">
+      <div class="theme-head"><b>全站外观</b><button type="button" data-theme-close :disabled="savingTheme" @click="cancelThemes" aria-label="关闭">✕</button></div>
       <div class="theme-grid">
         <button v-for="[id,name] in THEMES" :key="id" type="button" class="theme-card" :data-theme="id" :class="{sel:previewTheme===id}" :aria-pressed="previewTheme===id" :disabled="savingTheme" @click="pickTheme(id)">
           <span class="tc-head"><span class="tc-name">{{ name }}</span><i v-if="savedTheme===id" class="tc-cur">当前</i><i v-if="previewTheme===id" class="tc-check" aria-hidden="true">✓</i></span>
-          <span class="tc-title"><img class="tc-title-avatar" :src="stickerUrl(peer?.id === 1 ? 'bear-idle' : 'bunny-idle')" alt="" /><b>{{ peer?.name }}</b><small>我们的聊天</small><span class="tc-moon" aria-hidden="true"></span></span>
+          <span class="tc-title"><b>{{ peer?.name }}</b><span class="tc-moon" aria-hidden="true"></span></span>
           <span class="tc-row"><img class="tc-avatar" :src="stickerUrl(peer?.id === 1 ? 'bear-idle' : 'bunny-idle')" alt="" /><em class="tc-peer"><span class="tc-tape" aria-hidden="true"></span>早呀</em></span>
           <span class="tc-row mine"><em class="tc-me"><span class="tc-tape" aria-hidden="true"></span>想你啦</em><img class="tc-avatar" :src="stickerUrl(s.me === 1 ? 'bear-idle' : 'bunny-idle')" alt="" /></span>
           <span class="tc-row mine"><em class="tc-voice"><span class="tc-play" aria-hidden="true">▶</span><span class="tc-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><b>3″</b></em></span>
@@ -734,13 +762,14 @@ function emitExit(){ emit("exit"); }
     </div>
     </div>
     </Teleport>
+    <input ref="picker" type="file" accept="image/*" hidden @change="onFile" />
     <footer>
       <button class="foot-btn" aria-label="语音" @click="recCancel(); voiceMode = !voiceMode"><img class="chat-icon crayon-icon" src="./art/crayon/chat-mic.png" alt="" /><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button v-if="voiceMode" class="hold" @pointerdown.prevent="recDown" @pointermove="recMove" @pointerup="recUp" @pointercancel="recCancel" @contextmenu.prevent>{{ recording ? (cancelHint ? "松开取消" : "松开发送，上滑取消") : "按住说话" }}</button>
-      <input v-else v-model="text" placeholder="发消息" @keydown.enter="onEnter" />
-      <button class="foot-btn" aria-label="表情" @click="showEmoji = !showEmoji; showPlus = false"><img class="chat-icon crayon-icon" src="./art/crayon/chat-emoji.png" alt="" /><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/></svg></button>
-      <button v-if="!text" class="foot-btn plus-btn" aria-label="更多" @click="showPlus = !showPlus; showEmoji = false"><img class="chat-icon crayon-icon" src="./art/crayon/chat-plus.png" alt="" /><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-      <button v-else class="send" @click="send()">发送</button>
+      <input v-else v-model="text" placeholder="发消息" @focus="focusComposer" @blur="scheduleViewport" @keydown.enter="onEnter" />
+      <button class="foot-btn" aria-label="表情" @click="showEmoji = !showEmoji"><img class="chat-icon crayon-icon" src="./art/crayon/chat-emoji.png" alt="" /><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/></svg></button>
+      <button v-if="!text" type="button" class="foot-btn photo-btn" aria-label="选择图片" @click="picker?.click()"><Photo :size="23" aria-hidden="true" /></button>
+      <button v-else class="send" @mousedown.prevent @click="send()">发送</button>
     </footer>
   </div>
 </template>
@@ -770,7 +799,6 @@ function emitExit(){ emit("exit"); }
 .bubble.sticker,.bubble.media{background:none!important;padding:0;box-shadow:none}.bubble img{max-width:150px;border-radius:16px;display:block}
 .panel{flex:none;background:rgba(255,250,242,.85);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1px solid rgba(140,90,40,.08);padding:16px var(--chat-col-pad)}
 .stickers{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stickers button{background:none;border:0}.stickers img{width:64px;height:64px;object-fit:contain}
-.plus{display:flex;gap:16px}.plus label,.plus button{background:#fffaf2;border:0;border-radius:20px;padding:16px 20px;font-size:14px;color:#6b4f3a;font-weight:600;box-shadow:0 6px 18px rgba(140,90,40,.10)}
 footer{flex:none;display:flex;gap:10px;align-items:center;padding:10px var(--chat-col-pad) calc(10px + var(--chat-reserve, 0px));background:rgba(255,250,242,.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);border-top:1px solid rgba(140,90,40,.08)}
 footer button{background:none;border:0;font-size:23px;color:#8a6a4f}
 footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;font-size:16px;background:#fffaf2;color:#6b4f3a;box-shadow:inset 0 0 0 1px rgba(140,90,40,.10);outline:none}
@@ -814,7 +842,9 @@ footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;f
   background-color:#f8ead2 !important;background-image:none !important;
 }
 /* continuous rhythm: tight inside a group, air between groups */
-.msgs{padding-bottom:14px}
+.chat{bottom:auto;overflow:hidden;overscroll-behavior:none}
+.msgs{padding-bottom:14px;overflow-anchor:none}
+.chat>.panel{max-height:35%;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain}
 .row{margin:5px 0;align-items:flex-start}
 .row.group-first{margin-top:18px}
 .time{color:var(--time-ink);background:var(--time-bg);width:fit-content;margin:20px auto 4px;padding:2px 10px;border-radius:999px}
@@ -826,7 +856,7 @@ footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;f
 .row:not(.mine) .bubble{border-bottom-left-radius:6px !important}
 .row.mine .bubble{background:var(--mine-bg) !important;color:var(--mine-ink) !important;border-bottom-right-radius:6px !important}
 .bubble.sticker,.bubble.media{background:none !important;border:0;box-shadow:none !important}
-.sig,.tape,.moon,.capsule-avatar,.line-icon{display:none}
+.tape,.moon,.line-icon{display:none}
 .capsule-inner{background:var(--capsule-bg);color:var(--capsule-ink);position:relative}
 .capsule small{color:var(--capsule-sub) !important}
 .chat-back{color:var(--icon-ink)}
@@ -865,8 +895,7 @@ footer input::placeholder{color:var(--capsule-sub)}
 .chat[data-theme="B"] .row.cont .avatar,.chat[data-theme="B"] .row[data-kind="sticker"] .avatar{visibility:hidden}
 .chat[data-theme="B"] .crayon-icon{display:none}
 .chat[data-theme="B"] .line-icon{display:block}
-.chat[data-theme="B"] .plus-btn{border:1.8px solid var(--icon-ink);width:34px;height:34px}
-.chat[data-theme="B"] .plus-btn .line-icon{width:19px;height:19px}
+.chat[data-theme="B"] .photo-btn{border:1.8px solid var(--icon-ink);width:34px;height:34px}
 .chat[data-theme="B"] .wave i.played{background:#7fb894}
 .chat[data-theme="B"] .row:not(.mine) .wave i.played{background:#1c4a33}
 
@@ -921,7 +950,7 @@ footer input::placeholder{color:var(--capsule-sub)}
 .chat[data-theme="D"] .row.mine .voice-icon{background:#eebd63}
 .chat[data-theme="D"] .wave i.played{background:#c96f4a}
 
-/* --- E 星夜: star watercolor, moon, signatures, no avatars,
+/* --- E 星夜: star watercolor, moon, no avatars,
    blue/gold voice pills, dark input/nav/safe-area --- */
 .chat[data-theme="E"]{background-color:#0b1430 !important;
   background-image:radial-gradient(1.6px 1.6px at 18% 22%,rgba(255,255,255,.9),transparent 60%),
@@ -930,7 +959,7 @@ footer input::placeholder{color:var(--capsule-sub)}
     radial-gradient(1.2px 1.2px at 38% 48%,rgba(255,255,255,.65),transparent 60%),
     radial-gradient(1.5px 1.5px at 58% 66%,rgba(255,255,255,.55),transparent 60%),
     radial-gradient(1.2px 1.2px at 10% 72%,rgba(255,240,200,.6),transparent 60%),
-    linear-gradient(180deg,rgba(6,10,28,.32),rgba(6,10,28,.08) 45%,rgba(6,10,28,.4)),
+    linear-gradient(180deg,rgba(6,10,28,.32),rgba(6,10,28,.46) 45%,rgba(6,10,28,.52)),
     url("./art/stars-watercolor.jpg") !important;
   background-size:auto,auto,auto,auto,auto,auto,cover,cover !important;
   background-position:center !important;background-repeat:no-repeat !important;
@@ -940,7 +969,7 @@ footer input::placeholder{color:var(--capsule-sub)}
   --capsule-bg:rgba(18,28,58,.72);--capsule-ink:#f6e7c4;--capsule-sub:#aebadd;
   --footer-bg:rgba(15,24,52,.9);--footer-border:1px solid rgba(160,180,235,.28);
   --footer-shadow:0 8px 26px rgba(0,0,0,.4);--input-bg:transparent;--input-ink:#eef1ff;
-  --time-ink:#93a5d4;--accent:#e8c877;--icon-ink:#cdd8f6;
+  --time-ink:#d1daf4;--accent:#e8c877;--icon-ink:#cdd8f6;
   --panel-bg:#131f42;--panel-ink:#eef1ff}
 .chat[data-theme="E"] .capsule-inner{border:1px solid rgba(200,212,250,.3);box-shadow:none;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .chat[data-theme="E"] .chat-back-inner{background:rgba(18,28,58,.72);border:1px solid rgba(200,212,250,.3);box-shadow:none;color:#eef1ff}
@@ -950,9 +979,7 @@ footer input::placeholder{color:var(--capsule-sub)}
 .chat[data-theme="E"] .avatar{display:none}
 .chat[data-theme="E"] .msg-col{max-width:min(84%,560px)}
 .chat[data-theme="E"] .row{padding:0 6px}
-.chat[data-theme="E"] .row.group-first .sig{display:block;font-size:11px;color:#aebadd;margin:0 2px 3px}
-.chat[data-theme="E"] .row.mine.group-first .sig{color:#d9b96a;text-align:right}
-.chat[data-theme="E"] .bubble.text{padding:2px 2px;font-size:16px;border-radius:0 !important}
+.chat[data-theme="E"] .bubble.text{text-shadow:0 1px 4px #071335;padding:2px 2px;font-size:16px;border-radius:0 !important}
 .chat[data-theme="E"] .bubble.voice{padding:7px 14px 7px 8px;border-radius:999px !important;
   background:rgba(70,95,160,.34) !important;border:1px solid rgba(160,185,255,.38);color:#e8eeff !important}
 .chat[data-theme="E"] .row.mine .bubble.voice{background:rgba(130,95,40,.34) !important;
@@ -963,10 +990,9 @@ footer input::placeholder{color:var(--capsule-sub)}
 .chat[data-theme="E"] .crayon-icon{display:none}
 .chat[data-theme="E"] .line-icon{display:block}
 .chat[data-theme="E"] .send{color:#3a2a08 !important}
-.chat[data-theme="E"] .plus label,.chat[data-theme="E"] .plus button{background:#1c2c56;color:#eef1ff;box-shadow:none}
 .chat[data-theme="E"] .failed{color:#ffb4a2}
 
-/* --- F 漫画: dot grid, yellow title capsule with avatar inside,
+/* --- F 漫画: dot grid, yellow title capsule,
    purple mine, ink borders + hard shadows, comic input --- */
 .chat[data-theme="F"]{background-color:#f1ecff !important;
   background-image:radial-gradient(rgba(160,135,230,.4) 1.6px,transparent 1.8px) !important;
@@ -978,9 +1004,8 @@ footer input::placeholder{color:var(--capsule-sub)}
   --footer-shadow:3px 3px 0 #26232e;--input-bg:#fff;--input-ink:#26232e;
   --time-ink:#5a4a8a;--time-bg:#e2d7ff;--accent:#7a5af8;--icon-ink:#26232e;
   --panel-bg:#fff;--panel-ink:#26232e}
-.chat[data-theme="F"] .capsule-inner{border:2px solid #26232e;box-shadow:3px 3px 0 #26232e;padding:0 16px 0 8px}
-.chat[data-theme="F"] .capsule-avatar{display:block;width:27px;height:27px;border-radius:50%;
-  object-fit:cover;background:#fff;border:2px solid #26232e !important}
+.chat[data-theme="F"] .capsule-inner{border:2px solid #26232e;box-shadow:3px 3px 0 #26232e;padding:0 16px}
+
 .chat[data-theme="F"] .chat-back-inner{background:#fff;border:2px solid #26232e;border-radius:12px;box-shadow:2.5px 2.5px 0 #26232e}
 .chat[data-theme="F"] .avatar{display:none}
 .chat[data-theme="F"] .row{padding:0 4px}
@@ -991,9 +1016,7 @@ footer input::placeholder{color:var(--capsule-sub)}
 .chat[data-theme="F"] .wave i.played{background:#26232e}
 .chat[data-theme="F"] .crayon-icon{display:none}
 .chat[data-theme="F"] .line-icon{display:block}
-.chat[data-theme="F"] .plus-btn{background:#ffd93b;border:2px solid #26232e;border-radius:11px;width:38px;height:38px;box-shadow:2px 2px 0 #26232e}
-.chat[data-theme="F"] .plus-btn .line-icon{width:21px;height:21px}
-.chat[data-theme="F"] .plus label,.chat[data-theme="F"] .plus button{border:2px solid #26232e;box-shadow:3px 3px 0 #26232e}
+.chat[data-theme="F"] .photo-btn{background:#ffd93b;border:2px solid #26232e;border-radius:11px;width:38px;height:38px;box-shadow:2px 2px 0 #26232e}
 
 /* panel is teleported to body: re-declare theme vars on the overlay */
 .theme-overlay{--panel-bg:#fffaf2;--panel-ink:#6b4f3a;--accent:#b94f40}
@@ -1018,7 +1041,7 @@ footer input::placeholder{color:var(--capsule-sub)}
 .tc-title{position:relative;justify-self:center;display:flex;align-items:center;gap:5px;max-width:100%;
   padding:4px 11px;border-radius:999px;font-size:11px;white-space:nowrap}
 .tc-title small{font-size:9px;opacity:.75}
-.tc-title-avatar,.tc-moon{display:none}
+.tc-moon{display:none}
 .tc-row{align-items:flex-end;gap:5px}
 .tc-avatar{width:20px;height:20px;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.9);flex:none}
 .tc-peer,.tc-me{position:relative}
@@ -1076,8 +1099,7 @@ footer input::placeholder{color:var(--capsule-sub)}
   background-image:radial-gradient(rgba(160,135,230,.4) 1.5px,transparent 1.7px);background-size:15px 15px}
 .theme-card[data-theme="F"] .tc-title{background:#ffd93b;color:#26232e;border:2px solid #26232e;
   box-shadow:2.5px 2.5px 0 #26232e;padding:3px 11px 3px 5px}
-.theme-card[data-theme="F"] .tc-title-avatar{display:block;width:18px;height:18px;border-radius:50%;
-  object-fit:cover;background:#fff;border:1.5px solid #26232e}
+
 .theme-card[data-theme="F"] .tc-avatar{display:none}
 .theme-card[data-theme="F"] .tc-peer{background:#fff;color:#26232e;border:2px solid #26232e;
   border-radius:13px 13px 13px 4px;box-shadow:2.5px 2.5px 0 #26232e}
