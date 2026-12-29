@@ -450,6 +450,17 @@ def register(app, auth, now, zone, clean_photo):
         return {"messages": [dict(r) for r in rows], "read": read,
                 "unread": unread, "has_more": has_more}
 
+    @app.put("/api/chat/theme")
+    def chat_theme(data: dict, user=auth):
+        db, u = user
+        theme = data.get("theme")
+        if theme not in ("A","B","C","D","E","F"):
+            raise HTTPException(400, "皮肤无效")
+        db.execute("UPDATE users SET chat_theme=?, chat_theme_rev=coalesce(chat_theme_rev,0)+1 WHERE id=?", (theme, u))
+        db.commit()
+        r = db.execute("SELECT chat_theme,chat_theme_rev FROM users WHERE id=?", (u,)).fetchone()
+        return {"theme": r[0], "rev": r[1]}
+
     @app.put("/api/chat/read")
     def chat_read(data: dict, user=auth):
         db, u = user

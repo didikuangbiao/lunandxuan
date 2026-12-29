@@ -329,6 +329,7 @@ def snapshot(db, u):
         q["answers"] = grouped.get(q["id"], [])
     return {
         "me": u,
+        "chatTheme": (lambda r: {"theme": r[0] or "A", "rev": r[1] or 0})(db.execute("SELECT chat_theme,chat_theme_rev FROM users WHERE id=?", (u,)).fetchone()),
         "now": stamp,
         "today": today(),
         "couple": rows("SELECT * FROM couples")[0],

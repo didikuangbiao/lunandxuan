@@ -67,6 +67,10 @@ def initialize(db):
         db.execute("ALTER TABLE users ADD COLUMN outfit TEXT")
     if ucols and "last_seen" not in ucols:
         db.execute("ALTER TABLE users ADD COLUMN last_seen INTEGER")
+    if ucols and "chat_theme" not in ucols:
+        db.execute("ALTER TABLE users ADD COLUMN chat_theme TEXT")
+    if ucols and "chat_theme_rev" not in ucols:
+        db.execute("ALTER TABLE users ADD COLUMN chat_theme_rev INTEGER DEFAULT 0")
     if legacy:
         db.execute("""INSERT INTO sessions(hash,uid,expires,label)
             SELECT hash,uid,expires,'原登录设备' FROM previous_sessions""")

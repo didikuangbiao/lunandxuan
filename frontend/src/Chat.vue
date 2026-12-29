@@ -30,6 +30,25 @@ const cancelHint = ref(false);
 const playingId = ref(0);
 const text = ref("");
 const showEmoji = ref(false);
+const THEMES=[["A","奶油纸 · 彩铅日常"],["B","极简 · 留白"],["C","海边 · 晨光"],["D","手帐 · 给你的便签"],["E","星夜 · 耳边私语"],["F","漫画 · 气泡派对"]];
+const savedTheme = ref((s as any).chatTheme?.theme || localStorage.getItem("chat-theme-"+s.me) || "A");
+const themeRev = ref((s as any).chatTheme?.rev || 0);
+const previewTheme = ref("");
+const theme = () => previewTheme.value || savedTheme.value;
+const showThemes = ref(false);
+const themeMsg = ref("");
+function openThemes(){ if(recording.value) return; previewTheme.value=savedTheme.value; showThemes.value=true; }
+function cancelThemes(){ previewTheme.value=""; showThemes.value=false; }
+async function useTheme(){
+  const pick=previewTheme.value||savedTheme.value;
+  try{
+    const r=await fetch("/api/chat/theme",{method:"PUT",credentials:"include",headers:{"Content-Type":"application/json","X-Home":"1"},body:JSON.stringify({theme:pick})});
+    if(!r.ok) throw new Error();
+    const d=await r.json();
+    if(d.rev>=themeRev.value){ savedTheme.value=d.theme; themeRev.value=d.rev; localStorage.setItem("chat-theme-"+s.me,d.theme); }
+    previewTheme.value=""; showThemes.value=false; themeMsg.value="";
+  }catch{ themeMsg.value="未同步，请重试"; }
+}
 const showPlus = ref(false);
 const voiceMode = ref(false);
 const box = ref<HTMLElement>();
@@ -423,10 +442,10 @@ onUnmounted(() => {
 defineEmits(["exit"]);
 </script>
 <template>
-  <div ref="root" class="chat" :style="{ '--chat-reserve': reserve + 'px' }">
+  <div ref="root" class="chat" :data-theme="theme()" :style="{ '--chat-reserve': reserve + 'px' }">
     <header class="chat-top">
       <button type="button" class="chat-back" aria-label="返回" @click="$emit('exit')"><span class="chat-back-inner" aria-hidden="true">‹</span></button>
-      <button type="button" class="capsule" :aria-label="`${peer?.name || ''}，我们的聊天`" :title="peer?.name || ''">
+      <button type="button" class="capsule" @click="openThemes" :aria-label="`${peer?.name || ''}，我们的聊天`" :title="peer?.name || ''">
         <span class="capsule-inner"><b class="capsule-name">{{ peer?.name }}</b><small>我们的聊天</small></span>
       </button>
       <span class="chat-top-spacer" aria-hidden="true"></span>
@@ -458,6 +477,18 @@ defineEmits(["exit"]);
     <div v-if="showPlus" class="panel plus">
       <label><img class="chat-icon" src="./art/crayon/review.png" alt="" /> 图片<input type="file" accept="image/*" hidden @change="onFile" /></label>
       <button @click="send('text', '❤️')">❤️ 爱心</button>
+    </div>
+    <div v-if="showThemes" class="theme-panel" role="dialog" aria-label="聊天外观">
+      <div class="theme-head"><b>聊天外观</b><button @click="cancelThemes" aria-label="关闭">✕</button></div>
+      <div class="theme-grid">
+        <button v-for="[id,name] in THEMES" :key="id" class="theme-card" :data-theme="id" :class="{sel:previewTheme===id}" @click="previewTheme=id">
+          <span class="tc-name">{{ name }}<i v-if="savedTheme===id"> ✓ 当前</i></span>
+          <span class="tc-row"><em class="tc-peer">早呀</em></span>
+          <span class="tc-row mine"><em class="tc-me">想你啦 ▶ 3″</em></span>
+        </button>
+      </div>
+      <p v-if="themeMsg" class="theme-msg">{{ themeMsg }}</p>
+      <div class="theme-actions"><button @click="cancelThemes">取消</button><button class="send" @click="useTheme">使用</button></div>
     </div>
     <footer>
       <button @click="recCancel(); voiceMode = !voiceMode"><img class="chat-icon" src="./art/crayon/chat-mic.png" alt="语音" /></button>
@@ -513,4 +544,21 @@ footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;f
 .wave i{flex:none;width:3px;border-radius:2px;background:currentColor;opacity:.35}
 .wave i.played{background:#b94f40;opacity:1}
 .voice-sec{flex:none;min-width:30px;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+
+.theme-panel{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:min(560px,100%);max-height:82dvh;overflow:auto;background:#fffaf2;border-radius:24px 24px 0 0;box-shadow:0 -8px 32px rgba(80,50,20,.2);padding:18px 20px calc(18px + env(safe-area-inset-bottom));z-index:70;box-sizing:border-box}
+@media(min-width:700px){.theme-panel{bottom:50%;transform:translate(-50%,50%);border-radius:24px}}
+.theme-head{display:flex;justify-content:space-between;align-items:center}.theme-head button{background:none;border:0;font-size:18px}
+.theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+.theme-card{border:2px solid transparent;border-radius:16px;padding:12px;text-align:left;display:grid;gap:8px;cursor:pointer}
+.theme-card.sel{border-color:#b94f40}
+.tc-name{font-weight:800;font-size:13px}.tc-row{display:flex}.tc-row.mine{justify-content:flex-end}
+.tc-peer,.tc-me{font-style:normal;padding:6px 10px;border-radius:14px;font-size:13px}
+.theme-actions{display:flex;justify-content:flex-end;gap:12px}.theme-msg{color:#b94f40}
+.chat[data-theme="B"]{background:#f4f6f4;color:#223}.chat[data-theme="B"] .bubble{background:#fff!important;border:1px solid #dde5dd;color:#223!important}.chat[data-theme="B"] .row.mine .bubble{background:#14532d!important;color:#fff!important}
+.chat[data-theme="C"]{background:linear-gradient(180deg,#bfe6f2,#e8f7ee 55%,#fdf3d8)}.chat[data-theme="C"] .bubble{background:rgba(255,255,255,.72)!important;backdrop-filter:blur(8px)}.chat[data-theme="C"] .row.mine .bubble{background:rgba(255,183,140,.85)!important}
+.chat[data-theme="D"]{background:repeating-linear-gradient(180deg,#fffdf4 0 30px,#e8dfc8 30px 31px)}.chat[data-theme="D"] .bubble{background:#fff8c9!important;border-radius:4px;box-shadow:2px 3px 0 rgba(140,90,40,.18)}.chat[data-theme="D"] .avatar{border-radius:4px;border:2px dashed #c9a86a}
+.chat[data-theme="E"]{background:radial-gradient(circle at 20% 15%,#2b3a67,#0d1530 70%);color:#e8ecff}.chat[data-theme="E"] .bubble{background:transparent!important;border:0;box-shadow:none;color:#e8ecff!important}.chat[data-theme="E"] .row.mine .bubble{color:#ffd98a!important}.chat[data-theme="E"] .capsule-inner{background:rgba(20,30,60,.75);color:#fff}
+.chat[data-theme="F"]{background:#f3efff;background-image:radial-gradient(#d9ccff 1.5px,transparent 1.5px);background-size:18px 18px}.chat[data-theme="F"] .bubble{background:#fff!important;border:2px solid #333;box-shadow:3px 3px 0 #333;border-radius:18px}.chat[data-theme="F"] .row.mine .bubble{background:#ffe14d!important}
+.theme-card[data-theme="A"]{background:#fcf0dd}.theme-card[data-theme="B"]{background:#f4f6f4}.theme-card[data-theme="C"]{background:linear-gradient(180deg,#bfe6f2,#fdf3d8)}.theme-card[data-theme="D"]{background:#fffdf4}.theme-card[data-theme="E"]{background:#16224d;color:#fff}.theme-card[data-theme="F"]{background:#f3efff}
+.tc-peer{background:#fff}.tc-me{background:#f6c9b8}
 </style>
