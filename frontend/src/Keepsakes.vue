@@ -68,16 +68,6 @@ async function remove(k: Keepsake) {
     if (await home.send("keepsakes/" + k.id, undefined, "DELETE"))
       home.toast("已删除");
 }
-const transcribing = ref(0);
-async function transcribe(k: Keepsake) {
-  transcribing.value = k.id;
-  try {
-    const ok = await home.send("keepsakes/" + k.id + "/transcribe");
-    if (ok) home.toast("转好啦");
-  } finally {
-    transcribing.value = 0;
-  }
-}
 function open(k: Keepsake) {
   if (!k.seen && k.uid !== s.value.me)
     home.send("keepsakes/" + k.id, undefined, "PUT");
@@ -177,20 +167,9 @@ function open(k: Keepsake) {
         }}
       </p>
       <p>{{ k.body }}</p>
-      <WavePlayer
-        v-if="k.mime?.startsWith('audio')"
-        :src="'/api/keepsakes/' + k.id"
-        @ended="open(k)"
-      />
       <template v-if="k.mime?.startsWith('audio')">
+        <WavePlayer :src="'/api/keepsakes/' + k.id" @ended="open(k)" />
         <p v-if="k.transcript" class="transcript">{{ k.transcript }}</p>
-        <button
-          v-else
-          :disabled="transcribing === k.id"
-          @click="transcribe(k)"
-        >
-          {{ transcribing === k.id ? "正在听…" : "转成文字" }}
-        </button>
       </template>
       <img v-else-if="k.mime" :src="'/api/keepsakes/' + k.id" alt="礼物" />
       <button

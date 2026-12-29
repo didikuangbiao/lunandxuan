@@ -11,11 +11,6 @@ from fastapi import Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 
-_whisper = None
-_whisper_lock = Lock()
-_transcribe_lock = Lock()
-
-
 def require(condition, msg="操作无效", status=400):
     if not condition:
         raise HTTPException(status, msg)
@@ -594,53 +589,6 @@ def register(app, auth, now, zone, clean_photo):
         require(row and row["media"], "暂不可用", 404)
         return Response(row["media"], media_type=row["mime"])
 
-
-    @app.post("/api/keepsakes/{key}/transcribe")
-    def transcribe(key: int, user=auth):
-        db, u = user
-        row = db.execute(
-            "SELECT mime,media,transcript FROM keepsakes WHERE id=? AND (uid=? OR due<=?)",
-            (key, u, now()),
-        ).fetchone()
-        require(row and row["media"] and (row["mime"] or "").startswith("audio/"), "暂不可用", 404)
-        if row["transcript"]:
-            return {"transcript": row["transcript"]}
-        media = row["media"]
-        db.commit()  # never hold the SQLite write transaction during inference
-        import io
-
-        global _whisper
-        # Serialize transcription: one at a time, avoids OOM on the 2 GiB box.
-        with _transcribe_lock:
-            cached = db.execute(
-                "SELECT transcript FROM keepsakes WHERE id=?", (key,)
-            ).fetchone()
-            if cached and cached["transcript"]:
-                return {"transcript": cached["transcript"]}
-            model = _whisper
-            if model is None:
-                with _whisper_lock:
-                    if _whisper is None:
-                        try:
-                            from faster_whisper import WhisperModel
-                        except Exception:
-                            raise HTTPException(503, "转写暂不可用，请稍后再试")
-
-                        _whisper = WhisperModel("small", device="cpu", compute_type="int8", download_root="/data/whisper", local_files_only=True)
-                    model = _whisper
-            segments, _ = model.transcribe(
-                io.BytesIO(media), language="zh", vad_filter=True, initial_prompt="以下是简体中文的普通话录音。"
-            )
-            text = "".join(s.text for s in segments).strip()
-            try:
-                from zhconv import convert
-
-                text = convert(text, "zh-cn")
-            except Exception:
-                pass
-            require(text, "没听清，再录一次试试")
-            db.execute("UPDATE keepsakes SET transcript=? WHERE id=?", (text, key))
-            return {"transcript": text}
 
     @app.put("/api/keepsakes/{key}")
     def seen(key: int, user=auth):

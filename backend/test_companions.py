@@ -110,6 +110,23 @@ class Companions(unittest.TestCase):
         self.assertNotIn("v2", self.state(self.b)["favorites"])
         self.assertEqual(self.b.get(path + "/2").status_code, 404)
 
+    def test_voice_retains_legacy_transcript_without_transcription(self):
+        path = "/api/keepsakes"
+        audio = b"\x1aE\xdf\xa3legacy"
+        files = {"file": ("voice.webm", audio, "audio/webm")}
+        response = self.a.post(path, data={"kind": "voice"}, files=files)
+        self.assertEqual(response.status_code, 200)
+        voice = self.state(self.a)["life"]["keepsakes"][0]
+        self.assertIsNone(voice["transcript"])
+        url = f"{path}/{voice['id']}"
+        with closing(main.connect()) as db, db:
+            db.execute("UPDATE keepsakes SET transcript=? WHERE id=?", ("旧录音", voice["id"]))
+        self.assertEqual(self.b.post(url + "/transcribe").status_code, 404)
+        for client in (self.a, self.b):
+            entry = self.state(client)["life"]["keepsakes"][0]
+            self.assertEqual(entry["transcript"], "旧录音")
+            self.assertEqual(client.get(url).content, audio)
+
     def test_cottage(self):
         self.act(self.a, "领养")
         self.act(self.b, "换装", value=2)

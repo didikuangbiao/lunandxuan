@@ -197,11 +197,13 @@ try {
   await click(a, "保存声音日记");
   // Sender plays the saved keepsake back.
   await playKeepsake(a, "sender saved playback");
+  assert.equal(await a.getByRole("button", { name: "转成文字" }).count(), 0);
   await click(a, "完成");
   // Receiver actually plays it.
   await b.reload(); await b.locator(".status").waitFor(); await b.evaluate(()=>window.scrollTo(0,0));
   await click(b, "声音日记");
   await playKeepsake(b, "receiver playback");
+  assert.equal(await b.getByRole("button", { name: "转成文字" }).count(), 0);
   await click(b, "完成");
   // And it still plays after a refresh.
   await b.reload(); await b.locator(".status").waitFor(); await b.evaluate(()=>window.scrollTo(0,0));
