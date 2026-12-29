@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from "vue";
+import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useHome } from "./store";
-import { captureAnchor, chatReserve, keyboardOpen, restoredScrollTop } from "./viewport";
+import { chatReserve, keyboardOpen } from "./viewport";
 import { ChatSync } from "./chatSync";
 import { RecorderSession } from "./recorderSession";
 import { HistoryDurations, VoiceTimer, resolveDurationMs, voiceBars, voiceLabel, voiceSeconds, voiceWidth } from "./voiceDuration";
@@ -31,24 +31,146 @@ const playingId = ref(0);
 const text = ref("");
 const showEmoji = ref(false);
 const THEMES=[["A","奶油纸 · 彩铅日常"],["B","极简 · 留白"],["C","海边 · 晨光"],["D","手帐 · 给你的便签"],["E","星夜 · 耳边私语"],["F","漫画 · 气泡派对"]];
-const savedTheme = ref((s as any).chatTheme?.theme || localStorage.getItem("chat-theme-"+s.me) || "A");
-const themeRev = ref((s as any).chatTheme?.rev || 0);
+const THEME_IDS=new Set(THEMES.map(([id])=>id));
+const savedTheme = ref(THEME_IDS.has(s.chatTheme?.theme||"") ? s.chatTheme!.theme
+  : localStorage.getItem("chat-theme-"+s.me) || "A");
+const themeRev = ref(s.chatTheme?.rev || 0);
 const previewTheme = ref("");
 const theme = () => previewTheme.value || savedTheme.value;
 const showThemes = ref(false);
 const themeMsg = ref("");
-function openThemes(){ if(recording.value) return; previewTheme.value=savedTheme.value; showThemes.value=true; }
-function cancelThemes(){ previewTheme.value=""; showThemes.value=false; }
+const savingTheme = ref(false);
+const themePanel = ref<HTMLElement>();
+const capsuleBtn = ref<HTMLElement>();
+let themeReturnFocus: HTMLElement | null = null;
+// Apply a saved theme learned from the server (own save, another
+// device of the same account, or a state sync). Monotonic rev makes
+// late/stale responses harmless. While the appearance panel is open
+// the preview is left untouched; cancelling then reveals the newest
+// saved theme instead of the one from when the panel opened.
+function applySavedTheme(next: string, rev: number){
+  if (stopped || !THEME_IDS.has(next) || rev < themeRev.value) return;
+  if (rev === themeRev.value && next === savedTheme.value) return;
+  const anchor = showThemes.value ? null : captureScrollState();
+  savedTheme.value = next; themeRev.value = rev;
+  try{ localStorage.setItem("chat-theme-"+s.me, next); }catch{}
+  if (anchor) restoreScrollState(anchor);
+}
+// Same-account sync: App refreshes state every 20s and on
+// focus/visibility/online; while chat is open we also pull state
+// every 5s so a theme saved on another device lands promptly.
+// The store discards late sync responses by revision, and the rev
+// guard above discards anything older that still gets through.
+// Offline syncs fail quietly in the store and the interval retries.
+watch(() => home.state, (state) => {
+  if (!state) return;
+  if (state.me !== s.me) { // account switched under an open chat
+    if (showThemes.value) closeThemes(false);
+    emitExit();
+    return;
+  }
+  const remote = state.chatTheme;
+  if (remote) applySavedTheme(remote.theme, remote.rev || 0);
+});
+let themeTimer = 0;
+function pullState(){
+  if (!stopped && !document.hidden && home.state?.me === s.me && !home.busy)
+    void home.sync();
+}
+function openThemes(){
+  if(recording.value || showThemes.value) return;
+  themeReturnFocus = document.activeElement as HTMLElement | null;
+  previewTheme.value=savedTheme.value; themeMsg.value="";
+  showThemes.value=true;
+  void nextTick(() => {
+    // Focus the selected card (or the panel) so keyboard/screen
+    // reader users land inside the dialog, never behind it.
+    const panel = themePanel.value;
+    (panel?.querySelector<HTMLElement>(".theme-card.sel")
+      || panel?.querySelector<HTMLElement>("[data-theme-close]")
+      || panel)?.focus();
+  });
+}
+function closeThemes(restoreFocus = true){
+  if (!showThemes.value) return;
+  showThemes.value=false;
+  if (restoreFocus) void nextTick(() => {
+    const target = themeReturnFocus?.isConnected ? themeReturnFocus : capsuleBtn.value;
+    target?.focus();
+  });
+  themeReturnFocus = null;
+  // Messages that arrived behind the panel only become read now,
+  // and only if they are actually visible (markRead re-checks).
+  void nextTick(() => { void markRead(); });
+}
+function cancelThemes(){
+  if (savingTheme.value) return;
+  const anchor = captureScrollState();
+  previewTheme.value=""; themeMsg.value="";
+  closeThemes();
+  restoreScrollState(anchor); // layout reverts to the saved theme
+}
+function pickTheme(id: string){
+  if (savingTheme.value || previewTheme.value === id) return;
+  const anchor = captureScrollState();
+  previewTheme.value = id;
+  restoreScrollState(anchor);
+}
 async function useTheme(){
+  if (savingTheme.value) return;
   const pick=previewTheme.value||savedTheme.value;
+  const anchor = captureScrollState();
+  savingTheme.value = true;
   try{
     const r=await fetch("/api/chat/theme",{method:"PUT",credentials:"include",headers:{"Content-Type":"application/json","X-Home":"1"},body:JSON.stringify({theme:pick})});
     if(!r.ok) throw new Error();
     const d=await r.json();
-    if(d.rev>=themeRev.value){ savedTheme.value=d.theme; themeRev.value=d.rev; localStorage.setItem("chat-theme-"+s.me,d.theme); }
-    previewTheme.value=""; showThemes.value=false; themeMsg.value="";
+    if (stopped || home.state?.me !== s.me) return;
+    // A newer save from another device may have landed while this
+    // request was in flight: keep the newest saved theme (rev
+    // guard), close onto it rather than overwriting it.
+    applySavedTheme(d.theme, d.rev || 0);
+    previewTheme.value=""; themeMsg.value="";
+    closeThemes();
+    restoreScrollState(anchor);
   }catch{ themeMsg.value="未同步，请重试"; }
+  finally{ savingTheme.value = false; }
 }
+// Dialog keyboard handling: Esc cancels; Tab is trapped inside the
+// panel so focus can never wander to the inert background.
+function onThemeKeydown(e: KeyboardEvent){
+  if (!showThemes.value) {
+    if (["ArrowUp","ArrowDown","PageUp","PageDown","Home","End"].includes(e.key))
+      cancelRestore();
+    return;
+  }
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelThemes(); return; }
+  if (e.key !== "Tab") return;
+  const panel = themePanel.value;
+  if (!panel) return;
+  const focusables = [...panel.querySelectorAll<HTMLElement>(
+    "button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex='-1'])",
+  )].filter((el) => el.getClientRects().length > 0 || el === document.activeElement);
+  if (!focusables.length) { e.preventDefault(); panel.focus(); return; }
+  const first = focusables[0], last = focusables[focusables.length - 1];
+  const active = document.activeElement as HTMLElement | null;
+  if (e.shiftKey && (active === first || !panel.contains(active))) {
+    e.preventDefault(); last.focus();
+  } else if (!e.shiftKey && (active === last || !panel.contains(active))) {
+    e.preventDefault(); first.focus();
+  }
+}
+// While the panel is open the background (chat + bottom nav) is
+// inert: no clicks, no focus, no screen-reader traversal. The
+// overlay itself is teleported to body above the nav (z 80).
+watch(showThemes, (open) => {
+  const nav = document.querySelector("body > nav") as HTMLElement | null;
+  for (const el of [root.value, nav]) {
+    if (!el) continue;
+    if (open) el.setAttribute("inert", ""); else el.removeAttribute("inert");
+  }
+  document.body.classList.toggle("chat-theme-open", open);
+});
 const showPlus = ref(false);
 const voiceMode = ref(false);
 const box = ref<HTMLElement>();
@@ -90,12 +212,16 @@ function visibleMaxId() {
   return max;
 }
 async function markRead() {
-  if (stopped || document.hidden || !box.value || !msgs.value.length) return;
+  // A message behind the appearance panel (or the image preview)
+  // has not been seen, however near the bottom the list sits.
+  if (stopped || document.hidden || showThemes.value || preview.value
+      || !box.value || !msgs.value.length) return;
   // Submit only after rendering, from the real visible position, and
-  // re-validate the component is still alive and foregrounded.
+  // re-validate the component is still alive, foregrounded and
+  // uncovered: the panel may have opened during the wait.
   await nextTick();
   await new Promise((r) => requestAnimationFrame(r));
-  if (stopped || document.hidden) return;
+  if (stopped || document.hidden || showThemes.value || preview.value) return;
   const last = syncState.readCap(visibleMaxId());
   if (!last || last <= readSent) return;
   const prev = readSent;
@@ -162,6 +288,65 @@ function onScroll() {
 async function jumpLatest(){ newBelow.value=0; await scroll(); await markRead(); }
 function scroll() {
   return nextTick(() => { if (!stopped && box.value) box.value.scrollTop = box.value.scrollHeight; });
+}
+// --- Scroll position across layout changes ---
+// Theme switches (thicker borders, different bubble padding),
+// keyboard open/close and remote theme sync all change row heights.
+// Capture either "stuck to bottom" or the first visible message and
+// its offset from the list top, then restore after layout settles
+// so the reader never loses their place or sees the last message
+// clipped by the input bar.
+type ScrollState = { wasBottom: boolean; id: number; offset: number; scrollTop: number };
+function captureScrollState(): ScrollState | null {
+  const el = box.value;
+  if (!el || !el.isConnected) return null;
+  if (nearBottom()) return { wasBottom: true, id: 0, offset: 0, scrollTop: el.scrollTop };
+  const view = el.getBoundingClientRect();
+  for (const row of el.querySelectorAll<HTMLElement>(".row[data-id]")) {
+    const r = row.getBoundingClientRect();
+    if (r.bottom > view.top && r.top < view.bottom)
+      return { wasBottom: false, id: Number(row.dataset.id) || 0,
+        offset: r.top - view.top, scrollTop: el.scrollTop };
+  }
+  return { wasBottom: false, id: 0, offset: 0, scrollTop: el.scrollTop };
+}
+let restoreSeq = 0;
+// A real user scroll gesture cancels any pending restore: their
+// position wins over the anchor.
+function cancelRestore(){ restoreSeq++; }
+function restoreScrollState(state: ScrollState | null) {
+  if (!state) return;
+  const seq = ++restoreSeq;
+  let expected = state.scrollTop;
+  const apply = () => {
+    const el = box.value;
+    if (stopped || seq !== restoreSeq || !el || !el.isConnected) return;
+    // Layout changes alone do not move scrollTop (beyond small
+    // anchoring nudges); a real change means the user (or a newer
+    // follow-scroll) took over, and their position wins. Without
+    // this, a restore captured on mount would yank a reader who
+    // immediately scrolled up back to the bottom.
+    if (Math.abs(el.scrollTop - expected) > 4) { restoreSeq++; return; }
+    measureChrome(); // capsule/footer size may change with the theme
+    if (state.wasBottom) {
+      el.scrollTop = el.scrollHeight;
+    } else if (state.id) {
+      const row = el.querySelector<HTMLElement>(`.row[data-id="${state.id}"]`);
+      if (!row) return;
+      const view = el.getBoundingClientRect();
+      el.scrollTop += (row.getBoundingClientRect().top - view.top) - state.offset;
+    } else return;
+    expected = el.scrollTop;
+  };
+  // Layout settles in stages (theme CSS, measured chrome padding,
+  // image/voice rows): re-apply over a short window. Browser scroll
+  // anchoring may also nudge scrollTop between passes; the anchor
+  // offset, not the raw scrollTop, is the invariant.
+  void nextTick(() => requestAnimationFrame(() => {
+    apply();
+    requestAnimationFrame(apply);
+    for (const delay of [60, 180, 400]) window.setTimeout(apply, delay);
+  }));
 }
 
 // --- Legacy voice durations (stored duration_ms is NULL) ---
@@ -253,6 +438,14 @@ function scanVoiceRows() {
 // sticker panel keep focus without opening a software keyboard).
 const root = ref<HTMLElement>();
 const reserve = ref(0); // measured nav occupation, 0 while keyboard open
+// Visual-viewport box, mirrored onto the teleported theme overlay
+// so its action bar stays above the software keyboard.
+const vvBox = ref<{ height: number; top: number } | null>(null);
+// Measured floating-control / footer occupation: the list top
+// padding and the new-message pill clear the real controls of
+// whichever theme is active, not a hard-coded guess.
+const topClear = ref(64);
+const footerH = ref(72);
 let maxVvHeight = 0;
 let raf = 0;
 let savedScrollY = 0;
@@ -260,32 +453,44 @@ function navTop() {
   const nav = document.querySelector("body > nav");
   return nav ? nav.getBoundingClientRect().top : null;
 }
+function measureChrome() {
+  const el = root.value;
+  if (!el) return;
+  const chatTop = el.getBoundingClientRect().top;
+  const controls = el.querySelectorAll<HTMLElement>(".chat-back,.capsule");
+  let clear = 0;
+  for (const c of controls)
+    clear = Math.max(clear, c.getBoundingClientRect().bottom - chatTop);
+  if (clear > 0) topClear.value = Math.ceil(clear) + 12;
+  const footer = el.querySelector<HTMLElement>("footer");
+  if (footer) footerH.value = Math.ceil(footer.getBoundingClientRect().height);
+}
 function applyViewport() {
   raf = 0;
   const el = root.value;
   if (!el) return;
-  // Save stick-to-bottom / reading anchor BEFORE layout changes.
-  const list = box.value;
-  const anchor = list ? captureAnchor(list.scrollHeight, list.scrollTop, list.clientHeight) : null;
-  const restore = () => nextTick(() => {
-    if (list && anchor) list.scrollTop = restoredScrollTop(anchor, list.scrollHeight);
-  });
+  // Save stick-to-bottom / first-visible anchor BEFORE layout changes.
+  const anchor = captureScrollState();
   const vv = window.visualViewport;
   if (!vv) { // fallback: CSS 100dvh + measured reserve
     reserve.value = chatReserve(0, 0, window.innerHeight, navTop());
     el.style.removeProperty("height");
     el.style.removeProperty("top");
+    vvBox.value = null;
     document.body.classList.remove("chat-kb");
-    restore();
+    measureChrome();
+    restoreScrollState(anchor);
     return;
   }
   maxVvHeight = Math.max(maxVvHeight, vv.height);
   const open = keyboardOpen(maxVvHeight, vv.height);
   el.style.height = vv.height + "px";
   el.style.top = vv.offsetTop + "px";
+  vvBox.value = { height: vv.height, top: vv.offsetTop };
   document.body.classList.toggle("chat-kb", open);
   reserve.value = chatReserve(maxVvHeight, vv.height, window.innerHeight, navTop());
-  restore();
+  measureChrome();
+  restoreScrollState(anchor);
 }
 function scheduleViewport() {
   if (!raf) raf = requestAnimationFrame(applyViewport);
@@ -364,7 +569,12 @@ async function recDown(e:PointerEvent){
 function recMove(e:PointerEvent){ cancelHint.value=recStartY-e.clientY>70; recCancelled=cancelHint.value; }
 function recUp(){ recSession.invalidate(); if(rec) rec.stop(); }
 function recCancel(){ recSession.invalidate(); recCancelled=true; if(rec) rec.stop(); }
-function onHide(){ if(stopped) return; if(document.hidden){ recCancel(); stopVoice(); } else void load(); }
+function onHide(){
+  if(stopped) return;
+  if(document.hidden){ recCancel(); stopVoice(); }
+  else { void load(); pullState(); void markRead(); } // foreground: messages + theme catch up
+}
+function onOnline(){ pullState(); void load(); }
 // Single playback, tap again to stop. playSeq invalidates in-flight
 // fetch/decode when switching, stopping, hiding or unmounting, so a
 // stale request can never start sound late. Total seconds stay on
@@ -412,12 +622,26 @@ function voiceAria(m:Msg){
   const tail=s===null?"":`，${s} 秒`;
   return playingId.value===m.id?`停止语音${tail}`:`播放语音${tail}`;
 }
-const fmt = (t: number) => new Date(t * 1000).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmt = (t: number) => {
+  const d = new Date(t * 1000), now = new Date();
+  const hm = d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return `今天 ${hm}`;
+  if (diff === 1) return `昨天 ${hm}`;
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+};
 const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].created > 300;
+// Visual grouping only: same sender with no time divider between rows.
+const isCont = (i: number) => i > 0 && !gap(i) && msgs.value[i].uid === msgs.value[i-1].uid;
 onMounted(() => {
   void load(true);
   timer = window.setInterval(()=>{ if(!document.hidden) void load(); }, 3000);
+  themeTimer = window.setInterval(pullState, 5000);
   document.addEventListener("visibilitychange", onHide);
+  document.addEventListener("keydown", onThemeKeydown, true);
+  window.addEventListener("online", onOnline);
+  window.addEventListener("focus", pullState);
   savedScrollY = window.scrollY;
   nextTick(applyViewport);
   window.visualViewport?.addEventListener("resize", scheduleViewport);
@@ -427,9 +651,16 @@ onMounted(() => {
   document.addEventListener("visibilitychange", onVisible);
 });
 onUnmounted(() => {
-  stopped=true; ctrl?.abort(); clearInterval(timer); recCancel(); releaseMic(); stopVoice();
+  stopped=true; ctrl?.abort(); clearInterval(timer); clearInterval(themeTimer);
+  recCancel(); releaseMic(); stopVoice();
   historyDurations.dispose(); voiceObserver?.disconnect(); voiceObserver=null;
   document.removeEventListener("visibilitychange", onHide);
+  document.removeEventListener("keydown", onThemeKeydown, true);
+  window.removeEventListener("online", onOnline);
+  window.removeEventListener("focus", pullState);
+  // Never leave the background inert or scroll-locked behind us.
+  document.querySelector("body > nav")?.removeAttribute("inert");
+  document.body.classList.remove("chat-theme-open");
   if (raf) cancelAnimationFrame(raf);
   window.visualViewport?.removeEventListener("resize", scheduleViewport);
   window.visualViewport?.removeEventListener("scroll", scheduleViewport);
@@ -439,23 +670,27 @@ onUnmounted(() => {
   document.body.classList.remove("chat-kb");
   window.scrollTo(0, savedScrollY);
 });
-defineEmits(["exit"]);
+const emit = defineEmits(["exit"]);
+function emitExit(){ emit("exit"); }
 </script>
 <template>
-  <div ref="root" class="chat" :data-theme="theme()" :style="{ '--chat-reserve': reserve + 'px' }">
+  <div ref="root" class="chat" :data-theme="theme()" :style="{ '--chat-reserve': reserve + 'px', '--chat-top-clear': topClear + 'px', '--chat-footer-h': footerH + 'px' }">
     <header class="chat-top">
       <button type="button" class="chat-back" aria-label="返回" @click="$emit('exit')"><span class="chat-back-inner" aria-hidden="true">‹</span></button>
-      <button type="button" class="capsule" @click="openThemes" :aria-label="`${peer?.name || ''}，我们的聊天`" :title="peer?.name || ''">
-        <span class="capsule-inner"><b class="capsule-name">{{ peer?.name }}</b><small>我们的聊天</small></span>
+      <button ref="capsuleBtn" type="button" class="capsule" aria-haspopup="dialog" :aria-expanded="showThemes" @click="openThemes" :aria-label="`${peer?.name || ''}，我们的聊天`" :title="peer?.name || ''">
+        <span class="capsule-inner"><img class="capsule-avatar" :src="stickerUrl(peer?.id === 1 ? 'bear-idle' : 'bunny-idle')" alt="" /><b class="capsule-name">{{ peer?.name }}</b><small>我们的聊天</small></span>
       </button>
-      <span class="chat-top-spacer" aria-hidden="true"></span>
+      <span class="chat-top-spacer" aria-hidden="true"><span class="moon"></span></span>
     </header>
-    <div ref="box" class="msgs" @scroll="onScroll">
+    <div ref="box" class="msgs" @scroll="onScroll" @wheel.passive="cancelRestore" @touchmove.passive="cancelRestore">
       <template v-for="(m, i) in msgs" :key="m.id">
         <p v-if="gap(i)" class="time">{{ fmt(m.created) }}</p>
-        <div class="row" :data-id="m.id" :data-kind="m.kind" :class="{ mine: m.uid === s.me }">
+        <div class="row" :data-id="m.id" :data-kind="m.kind" :class="{ mine: m.uid === s.me, cont: isCont(i), 'group-first': !isCont(i) }">
           <img class="avatar" :src="stickerUrl(m.uid === 1 ? 'bear-idle' : 'bunny-idle')" alt="" />
-          <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image' }">
+          <div class="msg-col">
+          <span class="sig">{{ m.uid === s.me ? meName : peer?.name }}</span>
+          <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image', voice: m.kind === 'voice', text: m.kind === 'text' }">
+            <span class="tape" aria-hidden="true"></span>
             <img v-if="m.kind === 'sticker'" :src="stickerUrl(m.body)" alt="贴纸" />
             <img v-else-if="m.kind === 'image'" :src="`/api/chat/${m.id}/media`" alt="图片" loading="lazy" @click="preview = m.id" />
             <button v-else-if="m.kind === 'voice'" class="voice-btn" :style="{ width: voiceWidth(m.duration_ms) + 'px' }" :aria-label="voiceAria(m)" @click="playVoice(m.id)">
@@ -464,6 +699,7 @@ defineEmits(["exit"]);
               <span class="voice-sec">{{ voiceLabel(m.duration_ms) }}</span>
             </button>
             <span v-else>{{ m.body }}</span>
+          </div>
           </div>
         </div>
 </template>
@@ -478,24 +714,32 @@ defineEmits(["exit"]);
       <label><img class="chat-icon" src="./art/crayon/review.png" alt="" /> 图片<input type="file" accept="image/*" hidden @change="onFile" /></label>
       <button @click="send('text', '❤️')">❤️ 爱心</button>
     </div>
-    <div v-if="showThemes" class="theme-panel" role="dialog" aria-label="聊天外观">
-      <div class="theme-head"><b>聊天外观</b><button @click="cancelThemes" aria-label="关闭">✕</button></div>
+    <Teleport to="body">
+    <div v-if="showThemes" class="theme-overlay" :data-theme="theme()"
+      :style="vvBox ? { top: vvBox.top + 'px', height: vvBox.height + 'px' } : undefined"
+      @click.self="cancelThemes">
+    <div ref="themePanel" class="theme-panel" role="dialog" aria-modal="true" aria-label="聊天外观" tabindex="-1">
+      <div class="theme-head"><b>聊天外观</b><button type="button" data-theme-close :disabled="savingTheme" @click="cancelThemes" aria-label="关闭">✕</button></div>
       <div class="theme-grid">
-        <button v-for="[id,name] in THEMES" :key="id" class="theme-card" :data-theme="id" :class="{sel:previewTheme===id}" @click="previewTheme=id">
-          <span class="tc-name">{{ name }}<i v-if="savedTheme===id"> ✓ 当前</i></span>
-          <span class="tc-row"><em class="tc-peer">早呀</em></span>
-          <span class="tc-row mine"><em class="tc-me">想你啦 ▶ 3″</em></span>
+        <button v-for="[id,name] in THEMES" :key="id" type="button" class="theme-card" :data-theme="id" :class="{sel:previewTheme===id}" :aria-pressed="previewTheme===id" :disabled="savingTheme" @click="pickTheme(id)">
+          <span class="tc-head"><span class="tc-name">{{ name }}</span><i v-if="savedTheme===id" class="tc-cur">当前</i><i v-if="previewTheme===id" class="tc-check" aria-hidden="true">✓</i></span>
+          <span class="tc-title"><img class="tc-title-avatar" :src="stickerUrl(peer?.id === 1 ? 'bear-idle' : 'bunny-idle')" alt="" /><b>{{ peer?.name }}</b><small>我们的聊天</small><span class="tc-moon" aria-hidden="true"></span></span>
+          <span class="tc-row"><img class="tc-avatar" :src="stickerUrl(peer?.id === 1 ? 'bear-idle' : 'bunny-idle')" alt="" /><em class="tc-peer"><span class="tc-tape" aria-hidden="true"></span>早呀</em></span>
+          <span class="tc-row mine"><em class="tc-me"><span class="tc-tape" aria-hidden="true"></span>想你啦</em><img class="tc-avatar" :src="stickerUrl(s.me === 1 ? 'bear-idle' : 'bunny-idle')" alt="" /></span>
+          <span class="tc-row mine"><em class="tc-voice"><span class="tc-play" aria-hidden="true">▶</span><span class="tc-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><b>3″</b></em></span>
         </button>
       </div>
-      <p v-if="themeMsg" class="theme-msg">{{ themeMsg }}</p>
-      <div class="theme-actions"><button @click="cancelThemes">取消</button><button class="send" @click="useTheme">使用</button></div>
+      <p v-if="themeMsg" class="theme-msg" role="alert">{{ themeMsg }}</p>
+      <div class="theme-actions"><button type="button" data-theme-cancel :disabled="savingTheme" @click="cancelThemes">取消</button><button type="button" class="send" data-theme-use :disabled="savingTheme" @click="useTheme">使用</button></div>
     </div>
+    </div>
+    </Teleport>
     <footer>
-      <button @click="recCancel(); voiceMode = !voiceMode"><img class="chat-icon" src="./art/crayon/chat-mic.png" alt="语音" /></button>
+      <button class="foot-btn" aria-label="语音" @click="recCancel(); voiceMode = !voiceMode"><img class="chat-icon crayon-icon" src="./art/crayon/chat-mic.png" alt="" /><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button v-if="voiceMode" class="hold" @pointerdown.prevent="recDown" @pointermove="recMove" @pointerup="recUp" @pointercancel="recCancel" @contextmenu.prevent>{{ recording ? (cancelHint ? "松开取消" : "松开发送，上滑取消") : "按住说话" }}</button>
       <input v-else v-model="text" placeholder="发消息" @keydown.enter="onEnter" />
-      <button @click="showEmoji = !showEmoji; showPlus = false"><img class="chat-icon" src="./art/crayon/chat-emoji.png" alt="表情" /></button>
-      <button v-if="!text" @click="showPlus = !showPlus; showEmoji = false"><img class="chat-icon" src="./art/crayon/chat-plus.png" alt="更多" /></button>
+      <button class="foot-btn" aria-label="表情" @click="showEmoji = !showEmoji; showPlus = false"><img class="chat-icon crayon-icon" src="./art/crayon/chat-emoji.png" alt="" /><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/></svg></button>
+      <button v-if="!text" class="foot-btn plus-btn" aria-label="更多" @click="showPlus = !showPlus; showEmoji = false"><img class="chat-icon crayon-icon" src="./art/crayon/chat-plus.png" alt="" /><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       <button v-else class="send" @click="send()">发送</button>
     </footer>
   </div>
@@ -516,7 +760,7 @@ defineEmits(["exit"]);
 /* List runs full height under the controls; top padding lets the
    earliest message scroll completely clear of them. Wide screens:
    background spans full width, content sits in the 820px column. */
-.msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:calc(64px + env(safe-area-inset-top)) var(--chat-col-pad) 16px;box-sizing:border-box;scrollbar-width:none}.msgs::-webkit-scrollbar{display:none}
+.msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:max(var(--chat-top-clear,64px),calc(64px + env(safe-area-inset-top))) var(--chat-col-pad) 16px;box-sizing:border-box;scrollbar-width:none}.msgs::-webkit-scrollbar{display:none}
 .time{text-align:center;color:#b39a7d;font-size:11px;margin:16px 0}
 .row{display:flex;gap:10px;margin:12px 0;align-items:flex-start}.row.mine{flex-direction:row-reverse}
 .avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#fffaf2;box-shadow:0 4px 12px rgba(140,90,40,.14)}
@@ -538,7 +782,7 @@ footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;f
 .bubble.me *{color:#fff!important}
 .bubble.peer{background:#fffdf8!important;color:#4a3423!important;border:1px solid #e8d5b8}
 .chat-preview{position:fixed;inset:0;z-index:200;background:#000e;display:grid;place-items:center}.chat-preview img{max-width:100%;max-height:100%;object-fit:contain}
-.new-below{position:absolute;right:var(--chat-col-pad);bottom:150px;z-index:5;background:#b94f40;color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:800;box-shadow:0 6px 16px rgba(185,79,64,.35)}.failed{flex:none;display:flex;gap:10px;align-items:center;padding:8px var(--chat-col-pad);color:#b94f40;font-size:13px}.failed button{background:#fffaf2;border:1px solid #e8b4a6;border-radius:999px;padding:5px 12px;color:#b94f40;font-weight:800}.hold{touch-action:none;user-select:none;-webkit-user-select:none}.voice-btn{display:flex;align-items:center;gap:8px;max-width:min(196px,58vw);height:30px;box-sizing:border-box;background:none;border:0;font-size:15px;color:inherit;padding:2px 2px;cursor:pointer}
+.new-below{position:absolute;right:var(--chat-col-pad);bottom:calc(var(--chat-footer-h,72px) + 16px);z-index:5;background:#b94f40;color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:800;box-shadow:0 6px 16px rgba(185,79,64,.35)}.failed{flex:none;display:flex;gap:10px;align-items:center;padding:8px var(--chat-col-pad);color:#b94f40;font-size:13px}.failed button{background:#fffaf2;border:1px solid #e8b4a6;border-radius:999px;padding:5px 12px;color:#b94f40;font-weight:800}.hold{touch-action:none;user-select:none;-webkit-user-select:none}.voice-btn{display:flex;align-items:center;gap:8px;max-width:min(196px,58vw);height:30px;box-sizing:border-box;background:none;border:0;font-size:15px;color:inherit;padding:2px 2px;cursor:pointer}
 .voice-icon{flex:none;font-size:13px;line-height:1}
 .wave{flex:1;display:flex;align-items:center;gap:3px;min-width:0}
 .wave i{flex:none;width:3px;border-radius:2px;background:currentColor;opacity:.35}
@@ -554,11 +798,312 @@ footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;f
 .tc-name{font-weight:800;font-size:13px}.tc-row{display:flex}.tc-row.mine{justify-content:flex-end}
 .tc-peer,.tc-me{font-style:normal;padding:6px 10px;border-radius:14px;font-size:13px}
 .theme-actions{display:flex;justify-content:flex-end;gap:12px}.theme-msg{color:#b94f40}
-.chat[data-theme="B"]{background:#f4f6f4 !important;color:#223}.chat[data-theme="B"] .bubble{background:#fff!important;border:1px solid #dde5dd;color:#223!important}.chat[data-theme="B"] .row.mine .bubble{background:#14532d!important;color:#fff!important}
-.chat[data-theme="C"]{background:linear-gradient(180deg,#bfe6f2,#e8f7ee 55%,#fdf3d8) !important}.chat[data-theme="C"] .bubble{background:rgba(255,255,255,.72)!important;backdrop-filter:blur(8px)}.chat[data-theme="C"] .row.mine .bubble{background:rgba(255,183,140,.85)!important}
-.chat[data-theme="D"]{background:repeating-linear-gradient(180deg,#fffdf4 0 30px,#e8dfc8 30px 31px) !important}.chat[data-theme="D"] .bubble{background:#fff8c9!important;border-radius:4px;box-shadow:2px 3px 0 rgba(140,90,40,.18)}.chat[data-theme="D"] .avatar{border-radius:4px;border:2px dashed #c9a86a}
-.chat[data-theme="E"]{background:radial-gradient(circle at 20% 15%,#2b3a67,#0d1530 70%) !important;color:#e8ecff}.chat[data-theme="E"] .bubble{background:transparent!important;border:0;box-shadow:none;color:#e8ecff!important}.chat[data-theme="E"] .row.mine .bubble{color:#ffd98a!important}.chat[data-theme="E"] .capsule-inner{background:rgba(20,30,60,.75);color:#fff}
-.chat[data-theme="F"]{background:#f3efff !important;background-image:radial-gradient(#d9ccff 1.5px,transparent 1.5px);background-size:18px 18px}.chat[data-theme="F"] .bubble{background:#fff!important;border:2px solid #333;box-shadow:3px 3px 0 #333;border-radius:18px}.chat[data-theme="F"] .row.mine .bubble{background:#ffe14d!important}
-.theme-card[data-theme="A"]{background:#fcf0dd}.theme-card[data-theme="B"]{background:#f4f6f4}.theme-card[data-theme="C"]{background:linear-gradient(180deg,#bfe6f2,#fdf3d8)}.theme-card[data-theme="D"]{background:#fffdf4}.theme-card[data-theme="E"]{background:#16224d;color:#fff}.theme-card[data-theme="F"]{background:#f3efff}
-.tc-peer{background:#fff}.tc-me{background:#f6c9b8}
+/* ===== six chat themes rework (visual only) =====
+   Global style.css pins .chat background, .bubble radius and footer
+   background with !important; theme rules below are scoped (higher
+   specificity) and use !important only where they must beat those.
+   Backgrounds use longhands so a shorthand never resets the image. */
+.chat{
+  --peer-bg:#fffaf2;--peer-ink:#5d4230;--mine-bg:#f0b09c;--mine-ink:#6e3527;
+  --bubble-r:20px;--bubble-shadow:0 5px 16px rgba(140,90,40,.10);--bubble-border:0 solid transparent;
+  --capsule-bg:rgba(255,250,242,.88);--capsule-ink:#6b4f3a;--capsule-sub:#a98a6d;
+  --footer-bg:rgba(255,251,243,.94);--footer-r:999px;--footer-border:1px solid rgba(140,90,40,.08);
+  --footer-shadow:0 8px 24px rgba(140,90,40,.14);--input-bg:#fffaf2;--input-ink:#6b4f3a;
+  --time-ink:#b39a7d;--time-bg:transparent;--accent:#b94f40;--icon-ink:#8a6a4f;
+  --panel-bg:#fffaf2;--panel-ink:#6b4f3a;
+  background-color:#f8ead2 !important;background-image:none !important;
+}
+/* continuous rhythm: tight inside a group, air between groups */
+.msgs{padding-bottom:14px}
+.row{margin:5px 0;align-items:flex-start}
+.row.group-first{margin-top:18px}
+.time{color:var(--time-ink);background:var(--time-bg);width:fit-content;margin:20px auto 4px;padding:2px 10px;border-radius:999px}
+.avatar{flex:none}
+.msg-col{display:flex;flex-direction:column;align-items:flex-start;max-width:min(72%,540px);min-width:0}
+.row.mine .msg-col{align-items:flex-end}
+.bubble{position:relative;max-width:100%;background:var(--peer-bg) !important;color:var(--peer-ink) !important;
+  border:var(--bubble-border);border-radius:var(--bubble-r) !important;box-shadow:var(--bubble-shadow)}
+.row:not(.mine) .bubble{border-bottom-left-radius:6px !important}
+.row.mine .bubble{background:var(--mine-bg) !important;color:var(--mine-ink) !important;border-bottom-right-radius:6px !important}
+.bubble.sticker,.bubble.media{background:none !important;border:0;box-shadow:none !important}
+.sig,.tape,.moon,.capsule-avatar,.line-icon{display:none}
+.capsule-inner{background:var(--capsule-bg);color:var(--capsule-ink);position:relative}
+.capsule small{color:var(--capsule-sub) !important}
+.chat-back{color:var(--icon-ink)}
+.chat-back-inner{background:var(--capsule-bg)}
+/* floating input bar: no full-width bottom block, page colour runs
+   continuously underneath; reserve only lifts it above the nav */
+.chat>footer{margin:6px var(--chat-col-pad) calc(8px + var(--chat-reserve,0px));
+  padding:8px 10px;border-radius:var(--footer-r);border:var(--footer-border);
+  background:var(--footer-bg) !important;box-shadow:var(--footer-shadow);color:var(--input-ink)}
+footer input{background:var(--input-bg);color:var(--input-ink);box-shadow:none}
+footer input::placeholder{color:var(--capsule-sub)}
+.hold{background:var(--input-bg) !important;color:var(--input-ink) !important;box-shadow:none}
+.foot-btn{display:grid;place-items:center;width:40px;height:40px;flex:none;color:var(--icon-ink);border-radius:50%}
+.line-icon{width:25px;height:25px}
+.send{background:var(--accent) !important}
+.panel{background:var(--panel-bg);color:var(--panel-ink);margin:0 var(--chat-col-pad);border-radius:20px;border:var(--footer-border)}
+.theme-panel{background:var(--panel-bg);color:var(--panel-ink);padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+@media(min-width:700px){.theme-panel{padding-bottom:18px}}
+.voice-icon{display:grid;place-items:center;flex:none}
+
+/* --- A 奶油纸: cream paper, pink mine, crayon icons, soft shadows --- */
+.chat[data-theme="A"]{background-color:#f8ead2 !important;
+  --peer-bg:#fffaf2;--mine-bg:linear-gradient(135deg,#f4bda9,#eda892)}
+
+/* --- B 极简: grouped avatars, deep-green mine + line icons, no shadow --- */
+.chat[data-theme="B"]{background-color:#f7f8f6 !important;color:#22312a;
+  --peer-bg:#edf1ed;--peer-ink:#26332b;--mine-bg:#1c4a33;--mine-ink:#fff;
+  --bubble-r:18px;--bubble-shadow:none;
+  --capsule-bg:#fff;--capsule-ink:#1c2b22;--capsule-sub:#7d8a80;
+  --footer-bg:#fff;--footer-r:22px;--footer-border:1px solid #e2e8e2;--footer-shadow:none;
+  --input-bg:#fff;--input-ink:#22312a;--time-ink:#93a198;--accent:#1c4a33;--icon-ink:#1c4a33;
+  --panel-bg:#fff;--panel-ink:#22312a}
+.chat[data-theme="B"] .capsule-inner{border:1px solid #e2e8e2;box-shadow:none}
+.chat[data-theme="B"] .chat-back-inner{background:transparent;box-shadow:none}
+.chat[data-theme="B"] .avatar{background:transparent;box-shadow:none;width:38px;height:38px}
+.chat[data-theme="B"] .row.cont .avatar,.chat[data-theme="B"] .row[data-kind="sticker"] .avatar{visibility:hidden}
+.chat[data-theme="B"] .crayon-icon{display:none}
+.chat[data-theme="B"] .line-icon{display:block}
+.chat[data-theme="B"] .plus-btn{border:1.8px solid var(--icon-ink);width:34px;height:34px}
+.chat[data-theme="B"] .plus-btn .line-icon{width:19px;height:19px}
+.chat[data-theme="B"] .wave i.played{background:#7fb894}
+.chat[data-theme="B"] .row:not(.mine) .wave i.played{background:#1c4a33}
+
+/* --- C 海边: watercolor coast photo, translucent bubbles + input --- */
+.chat[data-theme="C"]{background-color:#cfe6ec !important;
+  background-image:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0) 40%,rgba(255,246,224,.16)),url("./art/scene-sea.jpg") !important;
+  background-size:cover !important;background-position:center 32% !important;
+  --peer-bg:rgba(255,255,255,.88);--peer-ink:#4a3a2c;--mine-bg:rgba(255,205,160,.94);--mine-ink:#6e4026;
+  --bubble-r:18px;--bubble-shadow:0 4px 14px rgba(90,110,120,.14);
+  --capsule-bg:rgba(255,255,255,.86);--capsule-ink:#5d4230;--capsule-sub:#9a7c5e;
+  --footer-bg:rgba(255,248,235,.8);--footer-border:1px solid rgba(255,255,255,.7);
+  --footer-shadow:0 8px 24px rgba(90,110,120,.18);--input-bg:rgba(255,255,255,.55);--input-ink:#5d4230;
+  --time-ink:#7a6a52;--time-bg:rgba(255,255,255,.62);--accent:#d96f4e;--icon-ink:#7a5c42;
+  --panel-bg:rgba(255,250,240,.94)}
+.chat[data-theme="C"] .bubble:not(.sticker):not(.media),.chat[data-theme="C"] .capsule-inner,.chat[data-theme="C"] .chat-back-inner,
+.chat[data-theme="C"] footer{backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4)}
+.chat[data-theme="C"] .avatar{background:rgba(255,255,255,.9)}
+
+/* --- D 手帐: lined paper, pencil double-ring title, tape, stamp
+   avatar, white/yellow sticky notes (square corners beat the global
+   20px !important radius via scoped specificity + !important) --- */
+.chat[data-theme="D"]{background-color:#fffdf3 !important;
+  background-image:linear-gradient(90deg,transparent 36px,rgba(219,122,110,.32) 36px,rgba(219,122,110,.32) 37px,transparent 37px),
+    repeating-linear-gradient(180deg,transparent 0 31px,rgba(190,170,130,.34) 31px,rgba(190,170,130,.34) 32px) !important;
+  color:#5d4632;font-family:"Kaiti SC","STKaiti","KaiTi",serif;
+  --peer-bg:#ffffff;--peer-ink:#4f3b2a;--mine-bg:#f9df8a;--mine-ink:#5d4632;
+  --bubble-r:3px;--bubble-shadow:1px 3px 5px rgba(140,110,60,.16);
+  --capsule-bg:transparent;--capsule-ink:#a34a3a;--capsule-sub:#9a7c5e;
+  --footer-bg:rgba(255,255,255,.94);--footer-r:16px;--footer-border:1px solid #e8dcc0;
+  --footer-shadow:0 4px 14px rgba(140,110,60,.12);--input-bg:#fffdf6;--input-ink:#5d4632;
+  --time-ink:#a08a68;--accent:#c96f4a;--icon-ink:#a3714f;--panel-bg:#fffdf3;--panel-ink:#5d4632}
+.chat[data-theme="D"] .capsule-inner{box-shadow:none;padding:0 26px;background:rgba(255,253,243,.78)}
+.chat[data-theme="D"] .capsule-inner::before,.chat[data-theme="D"] .capsule-inner::after{
+  content:"";position:absolute;inset:1px -2px;border:1.6px solid rgba(169,74,58,.75);
+  border-radius:50%;pointer-events:none}
+.chat[data-theme="D"] .capsule-inner::before{transform:rotate(-1.6deg)}
+.chat[data-theme="D"] .capsule-inner::after{inset:3px 2px;transform:rotate(1.2deg);border-color:rgba(169,74,58,.5)}
+.chat[data-theme="D"] .chat-back-inner{background:#fff;border:1px solid #e8dcc0;box-shadow:none}
+.chat[data-theme="D"] .avatar{border-radius:3px;background:#fff;padding:2px;box-sizing:border-box;
+  border:2px dashed #d3ba8a !important;box-shadow:1px 2px 4px rgba(140,110,60,.18);transform:rotate(-3deg)}
+.chat[data-theme="D"] .row.mine .avatar{transform:rotate(3deg)}
+.chat[data-theme="D"] .row.cont .avatar,.chat[data-theme="D"] .row[data-kind="sticker"] .avatar{visibility:hidden}
+.chat[data-theme="D"] .bubble{padding:13px 15px 10px}
+.chat[data-theme="D"] .row:not(.mine) .bubble,.chat[data-theme="D"] .row.mine .bubble{border-radius:3px !important}
+.chat[data-theme="D"] .tape{display:block;position:absolute;top:-8px;left:16px;width:46px;height:15px;
+  transform:rotate(-4deg);opacity:.85;pointer-events:none;
+  background:repeating-linear-gradient(45deg,rgba(148,190,158,.6) 0 6px,rgba(148,190,158,.38) 6px 12px)}
+.chat[data-theme="D"] .row.mine .tape{left:auto;right:16px;transform:rotate(3deg);
+  background:repeating-linear-gradient(45deg,rgba(233,160,140,.62) 0 6px,rgba(233,160,140,.4) 6px 12px)}
+.chat[data-theme="D"] .bubble.sticker .tape,.chat[data-theme="D"] .bubble.media .tape{display:none}
+.chat[data-theme="D"] .voice-icon{width:27px;height:27px;border-radius:50%;background:#f3cf9a;color:#8a5a2e;font-size:11px}
+.chat[data-theme="D"] .row.mine .voice-icon{background:#eebd63}
+.chat[data-theme="D"] .wave i.played{background:#c96f4a}
+
+/* --- E 星夜: star watercolor, moon, signatures, no avatars,
+   blue/gold voice pills, dark input/nav/safe-area --- */
+.chat[data-theme="E"]{background-color:#0b1430 !important;
+  background-image:radial-gradient(1.6px 1.6px at 18% 22%,rgba(255,255,255,.9),transparent 60%),
+    radial-gradient(1.3px 1.3px at 72% 14%,rgba(255,255,255,.8),transparent 60%),
+    radial-gradient(1.8px 1.8px at 86% 38%,rgba(255,240,200,.85),transparent 60%),
+    radial-gradient(1.2px 1.2px at 38% 48%,rgba(255,255,255,.65),transparent 60%),
+    radial-gradient(1.5px 1.5px at 58% 66%,rgba(255,255,255,.55),transparent 60%),
+    radial-gradient(1.2px 1.2px at 10% 72%,rgba(255,240,200,.6),transparent 60%),
+    linear-gradient(180deg,rgba(6,10,28,.32),rgba(6,10,28,.08) 45%,rgba(6,10,28,.4)),
+    url("./art/stars-watercolor.jpg") !important;
+  background-size:auto,auto,auto,auto,auto,auto,cover,cover !important;
+  background-position:center !important;background-repeat:no-repeat !important;
+  color:#eef1ff;
+  --peer-bg:transparent;--peer-ink:#f2f4ff;--mine-bg:transparent;--mine-ink:#f2d492;
+  --bubble-r:0;--bubble-shadow:none;
+  --capsule-bg:rgba(18,28,58,.72);--capsule-ink:#f6e7c4;--capsule-sub:#aebadd;
+  --footer-bg:rgba(15,24,52,.9);--footer-border:1px solid rgba(160,180,235,.28);
+  --footer-shadow:0 8px 26px rgba(0,0,0,.4);--input-bg:transparent;--input-ink:#eef1ff;
+  --time-ink:#93a5d4;--accent:#e8c877;--icon-ink:#cdd8f6;
+  --panel-bg:#131f42;--panel-ink:#eef1ff}
+.chat[data-theme="E"] .capsule-inner{border:1px solid rgba(200,212,250,.3);box-shadow:none;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.chat[data-theme="E"] .chat-back-inner{background:rgba(18,28,58,.72);border:1px solid rgba(200,212,250,.3);box-shadow:none;color:#eef1ff}
+.chat[data-theme="E"] .chat-top-spacer{display:grid;place-items:center}
+.chat[data-theme="E"] .moon{display:block;width:24px;height:24px;border-radius:50%;
+  box-shadow:7px 3px 0 0 #f2d492;transform:rotate(-24deg)}
+.chat[data-theme="E"] .avatar{display:none}
+.chat[data-theme="E"] .msg-col{max-width:min(84%,560px)}
+.chat[data-theme="E"] .row{padding:0 6px}
+.chat[data-theme="E"] .row.group-first .sig{display:block;font-size:11px;color:#aebadd;margin:0 2px 3px}
+.chat[data-theme="E"] .row.mine.group-first .sig{color:#d9b96a;text-align:right}
+.chat[data-theme="E"] .bubble.text{padding:2px 2px;font-size:16px;border-radius:0 !important}
+.chat[data-theme="E"] .bubble.voice{padding:7px 14px 7px 8px;border-radius:999px !important;
+  background:rgba(70,95,160,.34) !important;border:1px solid rgba(160,185,255,.38);color:#e8eeff !important}
+.chat[data-theme="E"] .row.mine .bubble.voice{background:rgba(130,95,40,.34) !important;
+  border-color:rgba(242,212,146,.45);color:#f6e3ae !important}
+.chat[data-theme="E"] .voice-icon{width:28px;height:28px;border-radius:50%;background:#c9d8ff;color:#16224d;font-size:11px}
+.chat[data-theme="E"] .row.mine .voice-icon{background:#f2d492;color:#4a3410}
+.chat[data-theme="E"] .wave i.played{background:#ffd98a}
+.chat[data-theme="E"] .crayon-icon{display:none}
+.chat[data-theme="E"] .line-icon{display:block}
+.chat[data-theme="E"] .send{color:#3a2a08 !important}
+.chat[data-theme="E"] .plus label,.chat[data-theme="E"] .plus button{background:#1c2c56;color:#eef1ff;box-shadow:none}
+.chat[data-theme="E"] .failed{color:#ffb4a2}
+
+/* --- F 漫画: dot grid, yellow title capsule with avatar inside,
+   purple mine, ink borders + hard shadows, comic input --- */
+.chat[data-theme="F"]{background-color:#f1ecff !important;
+  background-image:radial-gradient(rgba(160,135,230,.4) 1.6px,transparent 1.8px) !important;
+  background-size:18px 18px !important;color:#26232e;
+  --peer-bg:#ffffff;--peer-ink:#26232e;--mine-bg:#b79cff;--mine-ink:#26232e;
+  --bubble-r:18px;--bubble-shadow:3px 3px 0 #26232e;--bubble-border:2px solid #26232e;
+  --capsule-bg:#ffd93b;--capsule-ink:#26232e;--capsule-sub:#5a4a1e;
+  --footer-bg:#ffffff;--footer-r:20px;--footer-border:2px solid #26232e;
+  --footer-shadow:3px 3px 0 #26232e;--input-bg:#fff;--input-ink:#26232e;
+  --time-ink:#5a4a8a;--time-bg:#e2d7ff;--accent:#7a5af8;--icon-ink:#26232e;
+  --panel-bg:#fff;--panel-ink:#26232e}
+.chat[data-theme="F"] .capsule-inner{border:2px solid #26232e;box-shadow:3px 3px 0 #26232e;padding:0 16px 0 8px}
+.chat[data-theme="F"] .capsule-avatar{display:block;width:27px;height:27px;border-radius:50%;
+  object-fit:cover;background:#fff;border:2px solid #26232e !important}
+.chat[data-theme="F"] .chat-back-inner{background:#fff;border:2px solid #26232e;border-radius:12px;box-shadow:2.5px 2.5px 0 #26232e}
+.chat[data-theme="F"] .avatar{display:none}
+.chat[data-theme="F"] .row{padding:0 4px}
+.chat[data-theme="F"] .bubble.sticker{position:relative;margin-left:18px}
+.chat[data-theme="F"] .bubble.sticker::before{content:"✦";position:absolute;left:-24px;bottom:14px;color:#8a6ff0;font-size:15px}
+.chat[data-theme="F"] .bubble.sticker::after{content:"✦";position:absolute;right:-26px;top:8px;color:#f5b921;font-size:19px}
+.chat[data-theme="F"] .voice-icon{width:28px;height:28px;border-radius:50%;background:#26232e;color:#fff;font-size:11px}
+.chat[data-theme="F"] .wave i.played{background:#26232e}
+.chat[data-theme="F"] .crayon-icon{display:none}
+.chat[data-theme="F"] .line-icon{display:block}
+.chat[data-theme="F"] .plus-btn{background:#ffd93b;border:2px solid #26232e;border-radius:11px;width:38px;height:38px;box-shadow:2px 2px 0 #26232e}
+.chat[data-theme="F"] .plus-btn .line-icon{width:21px;height:21px}
+.chat[data-theme="F"] .plus label,.chat[data-theme="F"] .plus button{border:2px solid #26232e;box-shadow:3px 3px 0 #26232e}
+
+/* panel is teleported to body: re-declare theme vars on the overlay */
+.theme-overlay{--panel-bg:#fffaf2;--panel-ink:#6b4f3a;--accent:#b94f40}
+.theme-overlay[data-theme="B"]{--panel-bg:#fff;--panel-ink:#22312a;--accent:#1c4a33}
+.theme-overlay[data-theme="C"]{--panel-bg:#fffaf0;--accent:#d96f4e}
+.theme-overlay[data-theme="D"]{--panel-bg:#fffdf3;--panel-ink:#5d4632;--accent:#c96f4a}
+.theme-overlay[data-theme="E"]{--panel-bg:#131f42;--panel-ink:#eef1ff;--accent:#e8c877}
+.theme-overlay[data-theme="F"]{--panel-bg:#fff;--panel-ink:#26232e;--accent:#7a5af8}
+.theme-overlay .theme-panel{background:var(--panel-bg);color:var(--panel-ink)}
+.theme-overlay .theme-head button,.theme-overlay .theme-actions button{color:var(--panel-ink)}
+.theme-overlay .theme-actions .send{color:#fff}
+.theme-overlay[data-theme="E"] .theme-actions .send{color:#3a2a08}
+/* ===== theme thumbnails: each card reuses its theme's real title,
+   bubbles and voice pill; selected/current badges never wrap ===== */
+.theme-card{position:relative;overflow:hidden;color:#5d4230}
+.theme-card.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.tc-head{display:flex;align-items:center;gap:6px;min-width:0}
+.tc-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tc-cur{flex:none;font-style:normal;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(127,127,127,.18)}
+.tc-check{flex:none;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;
+  background:var(--accent);color:#fff;font-style:normal;font-size:12px;font-weight:900}
+.tc-title{position:relative;justify-self:center;display:flex;align-items:center;gap:5px;max-width:100%;
+  padding:4px 11px;border-radius:999px;font-size:11px;white-space:nowrap}
+.tc-title small{font-size:9px;opacity:.75}
+.tc-title-avatar,.tc-moon{display:none}
+.tc-row{align-items:flex-end;gap:5px}
+.tc-avatar{width:20px;height:20px;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.9);flex:none}
+.tc-peer,.tc-me{position:relative}
+.tc-tape{display:none}
+.tc-voice{display:flex;align-items:center;gap:5px;font-style:normal;padding:5px 9px;border-radius:999px;font-size:11px}
+.tc-play{font-size:8px;display:grid;place-items:center;flex:none}
+.tc-wave{display:flex;align-items:center;gap:2px}
+.tc-wave i{width:2.5px;border-radius:2px;background:currentColor;opacity:.55}
+.tc-wave i:nth-child(1){height:6px}.tc-wave i:nth-child(2){height:11px}.tc-wave i:nth-child(3){height:15px}
+.tc-wave i:nth-child(4){height:9px}.tc-wave i:nth-child(5){height:13px}.tc-wave i:nth-child(6){height:7px}
+.theme-card[data-theme="A"]{background:#f8ead2}
+.theme-card[data-theme="A"] .tc-title{background:rgba(255,250,242,.92);color:#6b4f3a;box-shadow:0 3px 10px rgba(140,90,40,.14)}
+.theme-card[data-theme="A"] .tc-peer{background:#fffaf2;color:#5d4230;border-radius:13px 13px 13px 4px;box-shadow:0 3px 10px rgba(140,90,40,.12)}
+.theme-card[data-theme="A"] .tc-me,.theme-card[data-theme="A"] .tc-voice{background:#f0b09c;color:#6e3527;border-radius:13px 13px 4px 13px}
+.theme-card[data-theme="A"] .tc-voice{border-radius:999px}
+.theme-card[data-theme="B"]{background:#f7f8f6;color:#22312a}
+.theme-card[data-theme="B"] .tc-title{background:#fff;color:#1c2b22;border:1px solid #e2e8e2}
+.theme-card[data-theme="B"] .tc-avatar{background:transparent}
+.theme-card[data-theme="B"] .tc-peer{background:#edf1ed;color:#26332b;border-radius:13px 13px 13px 4px}
+.theme-card[data-theme="B"] .tc-me,.theme-card[data-theme="B"] .tc-voice{background:#1c4a33;color:#fff}
+.theme-card[data-theme="B"] .tc-me{border-radius:13px 13px 4px 13px}
+.theme-card[data-theme="C"]{background-color:#cfe6ec;background-image:url("./art/scene-sea.jpg");
+  background-size:cover;background-position:center 35%;color:#4a3a2c}
+.theme-card[data-theme="C"] .tc-name{text-shadow:0 1px 6px rgba(255,255,255,.9)}
+.theme-card[data-theme="C"] .tc-title{background:rgba(255,255,255,.88);color:#5d4230}
+.theme-card[data-theme="C"] .tc-peer{background:rgba(255,255,255,.9);color:#4a3a2c;border-radius:13px 13px 13px 4px}
+.theme-card[data-theme="C"] .tc-me,.theme-card[data-theme="C"] .tc-voice{background:rgba(255,205,160,.95);color:#6e4026}
+.theme-card[data-theme="C"] .tc-me{border-radius:13px 13px 4px 13px}
+.theme-card[data-theme="D"]{background-color:#fffdf3;color:#5d4632;font-family:"Kaiti SC","STKaiti","KaiTi",serif;
+  background-image:linear-gradient(90deg,transparent 18px,rgba(219,122,110,.3) 18px,rgba(219,122,110,.3) 19px,transparent 19px),
+    repeating-linear-gradient(180deg,transparent 0 21px,rgba(190,170,130,.34) 21px,rgba(190,170,130,.34) 22px)}
+.theme-card[data-theme="D"] .tc-title{background:transparent;color:#a34a3a;border:1.5px solid rgba(169,74,58,.7);
+  border-radius:50%;padding:5px 16px;box-shadow:1.5px 1.5px 0 -1px rgba(169,74,58,.35)}
+.theme-card[data-theme="D"] .tc-avatar{border-radius:3px;border:1.5px dashed #d3ba8a;background:#fff;transform:rotate(-3deg)}
+.theme-card[data-theme="D"] .tc-peer{background:#fff;color:#4f3b2a;border-radius:3px;box-shadow:1px 2px 4px rgba(140,110,60,.16)}
+.theme-card[data-theme="D"] .tc-me,.theme-card[data-theme="D"] .tc-voice{background:#f9df8a;color:#5d4632;border-radius:3px;box-shadow:1px 2px 4px rgba(140,110,60,.16)}
+.theme-card[data-theme="D"] .tc-voice{border-radius:3px}
+.theme-card[data-theme="D"] .tc-tape{display:block;position:absolute;top:-6px;left:10px;width:28px;height:10px;
+  transform:rotate(-4deg);background:repeating-linear-gradient(45deg,rgba(148,190,158,.6) 0 5px,rgba(148,190,158,.38) 5px 10px)}
+.theme-card[data-theme="D"] .tc-me .tc-tape{left:auto;right:10px;transform:rotate(3deg);
+  background:repeating-linear-gradient(45deg,rgba(233,160,140,.62) 0 5px,rgba(233,160,140,.4) 5px 10px)}
+.theme-card[data-theme="D"] .tc-play{width:18px;height:18px;border-radius:50%;background:#eebd63;color:#8a5a2e}
+.theme-card[data-theme="E"]{background-color:#0b1430;background-image:url("./art/stars-watercolor.jpg");
+  background-size:cover;background-position:center 70%;color:#eef1ff}
+.theme-card[data-theme="E"] .tc-title{background:rgba(18,28,58,.72);color:#f6e7c4;border:1px solid rgba(200,212,250,.35)}
+.theme-card[data-theme="E"] .tc-moon{display:block;width:13px;height:13px;border-radius:50%;
+  box-shadow:4px 2px 0 0 #f2d492;transform:rotate(-24deg);margin-left:3px}
+.theme-card[data-theme="E"] .tc-avatar{display:none}
+.theme-card[data-theme="E"] .tc-peer{background:transparent;color:#f2f4ff;padding:2px 2px;text-shadow:0 1px 8px rgba(6,10,28,.85)}
+.theme-card[data-theme="E"] .tc-me{background:transparent;color:#f2d492;padding:2px 2px;text-shadow:0 1px 8px rgba(6,10,28,.85)}
+.theme-card[data-theme="E"] .tc-voice{background:rgba(130,95,40,.4);color:#f6e3ae;border:1px solid rgba(242,212,146,.5)}
+.theme-card[data-theme="E"] .tc-play{width:18px;height:18px;border-radius:50%;background:#f2d492;color:#4a3410}
+.theme-card[data-theme="E"] .tc-cur{background:rgba(242,212,146,.22);color:#f6e3ae}
+.theme-card[data-theme="F"]{background-color:#f1ecff;color:#26232e;
+  background-image:radial-gradient(rgba(160,135,230,.4) 1.5px,transparent 1.7px);background-size:15px 15px}
+.theme-card[data-theme="F"] .tc-title{background:#ffd93b;color:#26232e;border:2px solid #26232e;
+  box-shadow:2.5px 2.5px 0 #26232e;padding:3px 11px 3px 5px}
+.theme-card[data-theme="F"] .tc-title-avatar{display:block;width:18px;height:18px;border-radius:50%;
+  object-fit:cover;background:#fff;border:1.5px solid #26232e}
+.theme-card[data-theme="F"] .tc-avatar{display:none}
+.theme-card[data-theme="F"] .tc-peer{background:#fff;color:#26232e;border:2px solid #26232e;
+  border-radius:13px 13px 13px 4px;box-shadow:2.5px 2.5px 0 #26232e}
+.theme-card[data-theme="F"] .tc-me,.theme-card[data-theme="F"] .tc-voice{background:#b79cff;color:#26232e;
+  border:2px solid #26232e;box-shadow:2.5px 2.5px 0 #26232e}
+.theme-card[data-theme="F"] .tc-me{border-radius:13px 13px 4px 13px}
+.theme-card[data-theme="F"] .tc-play{width:18px;height:18px;border-radius:50%;background:#26232e;color:#fff}
+/* --- Appearance dialog structure (functional, theme visuals above) ---
+   Teleported to body: the overlay sits above the bottom nav (z 80),
+   dims and blocks the background, and is sized to the visual
+   viewport so the action bar stays visible above the keyboard.
+   The panel is a flex column: head and actions never scroll away,
+   only the card grid does. */
+:global(body.chat-theme-open){overflow:hidden}
+.theme-overlay{position:fixed;left:0;right:0;top:0;height:100dvh;z-index:120;
+  display:flex;align-items:flex-end;justify-content:center;
+  background:rgba(43,28,18,.45);overscroll-behavior:contain;touch-action:none}
+.theme-overlay .theme-panel{position:relative;left:auto;bottom:auto;transform:none;
+  width:min(560px,100%);max-height:100%;overflow:hidden;display:flex;flex-direction:column;
+  padding-bottom:calc(18px + env(safe-area-inset-bottom));box-sizing:border-box;outline:none}
+.theme-overlay .theme-head,.theme-overlay .theme-actions,.theme-overlay .theme-msg{flex:none}
+.theme-overlay .theme-grid{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  touch-action:pan-y;-webkit-overflow-scrolling:touch}
+.theme-overlay .theme-actions button{min-height:44px}
+.theme-overlay .theme-head button{min-width:44px;min-height:44px}
+.theme-overlay button:focus-visible{outline:2px solid #b94f40;outline-offset:2px}
+@media(min-width:700px){.theme-overlay{align-items:center;padding:24px;box-sizing:border-box}
+  .theme-overlay .theme-panel{max-height:calc(100% - 0px)}}
 </style>

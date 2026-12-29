@@ -120,15 +120,19 @@ try {
     const nav = document.querySelector("body > nav");
     window.__setVvHeight(window.innerHeight - 336); // software keyboard opens
     await new Promise((r) => setTimeout(r, 250));
-    const open = { padBottom: parseFloat(getComputedStyle(footer).paddingBottom),
+    // Nav reserve may live in footer padding or margin (floating
+    // input bar); measure the total bottom occupation either way.
+    const occupation = () => parseFloat(getComputedStyle(footer).paddingBottom)
+      + parseFloat(getComputedStyle(footer).marginBottom);
+    const open = { padBottom: occupation(),
       navDisplay: nav ? getComputedStyle(nav).display : "absent",
       chatH: document.querySelector(".chat").getBoundingClientRect().height };
     window.__setVvHeight(window.innerHeight);
     await new Promise((r) => setTimeout(r, 250));
-    const closed = { padBottom: parseFloat(getComputedStyle(footer).paddingBottom) };
+    const closed = { padBottom: occupation() };
     return { open, closed, inner: window.innerHeight };
   });
-  assert.ok(kb.open.padBottom <= 12, `keyboard open: footer reserves no nav space, padBottom=${kb.open.padBottom}`);
+  assert.ok(kb.open.padBottom <= 20, `keyboard open: footer reserves no nav space, occupation=${kb.open.padBottom}`);
   assert.equal(kb.open.navDisplay, "none", "keyboard open hides nav");
   assert.ok(Math.abs(kb.open.chatH - (kb.inner - 336)) < 2, "chat sized to visual viewport");
   assert.ok(kb.closed.padBottom > kb.open.padBottom, "keyboard closed restores nav reserve once");

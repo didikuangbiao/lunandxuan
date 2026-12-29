@@ -52,6 +52,8 @@ export type State = {
   favorites: string[];
   wishList: { id: number; uid: number; body: string; done: number; at: number }[];
   categories: string[];
+  // Own chat appearance, synced per account (rev is monotonic).
+  chatTheme?: { theme: string; rev: number };
   // Snapshot completeness / paging boundary per kind, plus deletion
   // info recorded server-side (see storeMerge). Optional so an older
   // server response still merges with inferred meta.
