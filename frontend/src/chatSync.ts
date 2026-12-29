@@ -3,7 +3,7 @@
 // visible max id past unseen peer messages) must never advance the
 // incremental cursor, and an incremental poll must never overwrite
 // history paging state.
-export type ChatMsg = { id: number; uid: number; kind: string; body: string; created: number };
+export type ChatMsg = { id: number; uid: number; kind: string; body: string; created: number; duration_ms?: number | null };
 
 export class ChatSync {
   msgs: ChatMsg[] = [];
@@ -13,8 +13,15 @@ export class ChatSync {
   readUpTo = 0; // highest id actually seen by the user
 
   private merge(list: ChatMsg[]): ChatMsg[] {
-    const seen = new Set(this.msgs.map((m) => m.id));
-    const fresh = list.filter((m) => !seen.has(m.id));
+    const byId = new Map(this.msgs.map((m) => [m.id, m]));
+    // A re-delivered row may carry the stored duration the first copy
+    // lacked: fill it in place, never insert a duplicate.
+    for (const m of list) {
+      const old = byId.get(m.id);
+      if (old && old.duration_ms == null && m.duration_ms != null)
+        old.duration_ms = m.duration_ms;
+    }
+    const fresh = list.filter((m) => !byId.has(m.id));
     if (fresh.length) this.msgs = [...this.msgs, ...fresh].sort((a, b) => a.id - b.id);
     if (this.msgs.length) this.historyCursor = this.msgs[0].id;
     return fresh;
@@ -41,6 +48,14 @@ export class ChatSync {
     const fresh = this.merge(list);
     this.historyHasMore = hasMore;
     return fresh;
+  }
+  // Legacy voice backfill: update one bubble's seconds in place.
+  // Deliberately touches neither cursors nor read position.
+  setDuration(id: number, durationMs: number): boolean {
+    const msg = this.msgs.find((m) => m.id === id);
+    if (!msg || msg.duration_ms != null) return false;
+    msg.duration_ms = durationMs;
+    return true;
   }
   // Only messages actually on screen (contiguous from syncCursor down
   // is guaranteed by polling) may be marked read.

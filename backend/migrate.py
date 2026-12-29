@@ -52,6 +52,11 @@ def initialize(db):
                 seen = set()
             db.execute("UPDATE rps SET round=? WHERE id=?", (rnd, rid_))
             seen.add(uid)
+    ccols = [r[1] for r in db.execute("PRAGMA table_info(chat_messages)")]
+    if ccols and "duration_ms" not in ccols:
+        # Nullable: legacy voice rows keep NULL and the client backfills
+        # the displayed seconds locally; stored audio is never touched.
+        db.execute("ALTER TABLE chat_messages ADD COLUMN duration_ms INTEGER")
     cols = [r[1] for r in db.execute("PRAGMA table_info(keepsakes)")]
     if cols and "transcript" not in cols:
         db.execute("ALTER TABLE keepsakes ADD COLUMN transcript TEXT")

@@ -41,7 +41,7 @@ if "--browser" in sys.argv:
         # runs last: it binds credentials, after which demo entry
         # no longer lands on the home nav.
         for suite in [
-            "flow", "room", "companions", "chat-read", "chat-layout", "night", "accounts",
+            "flow", "room", "companions", "chat-read", "chat-layout", "chat-voice", "night", "accounts",
         ]:
             run("node", f"tests/{suite}.mjs", cwd=root / "frontend")
     finally:

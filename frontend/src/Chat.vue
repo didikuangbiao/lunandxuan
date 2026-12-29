@@ -4,18 +4,27 @@ import { useHome } from "./store";
 import { captureAnchor, chatReserve, keyboardOpen, restoredScrollTop } from "./viewport";
 import { ChatSync } from "./chatSync";
 import { RecorderSession } from "./recorderSession";
+import { HistoryDurations, VoiceTimer, resolveDurationMs, voiceBars, voiceLabel, voiceSeconds, voiceWidth } from "./voiceDuration";
 const home = useHome();
 const s = home.state!;
 const peer = s.users.find((u: any) => u.id !== s.me);
 const meName = s.users.find((u: any) => u.id === s.me)?.name || "我";
-type Msg = { id: number; uid: number; kind: string; body: string; created: number };
+type Msg = { id: number; uid: number; kind: string; body: string; created: number; duration_ms?: number | null };
 const syncState = new ChatSync();
 const msgs = ref<Msg[]>([]);
 const preview = ref(0);
 const hasMore = ref(false);
-function publish(){ msgs.value=[...syncState.msgs]; hasMore.value=syncState.historyHasMore; }
+function publish(){
+  for (const m of syncState.msgs)
+    if (m.kind === "voice" && m.duration_ms == null) {
+      const cached = historyDurations.cached(m.id);
+      if (cached !== null) m.duration_ms = cached;
+    }
+  msgs.value=[...syncState.msgs]; hasMore.value=syncState.historyHasMore;
+  void nextTick(scanVoiceRows);
+}
 const newBelow = ref(0);
-const failed = ref<{kind:string;body:string;file?:File;id:string}[]>([]);
+const failed = ref<{kind:string;body:string;file?:File;id:string;duration_ms?:number}[]>([]);
 const recording = ref(false);
 const cancelHint = ref(false);
 const playingId = ref(0);
@@ -136,6 +145,87 @@ function scroll() {
   return nextTick(() => { if (!stopped && box.value) box.value.scrollTop = box.value.scrollHeight; });
 }
 
+// --- Legacy voice durations (stored duration_ms is NULL) ---
+// Only rows actually intersecting the list are resolved, at most two
+// at a time (HistoryDurations), metadata first then silent decode.
+// This never plays audio, never marks read, and never rewrites the
+// stored recording; it only fills the seconds shown on the bubble.
+function metadataDuration(id: number, signal: AbortSignal): Promise<number | null> {
+  return new Promise((resolve) => {
+    const audio = new Audio();
+    let done = false;
+    const finish = (v: number | null) => {
+      if (done) return; done = true;
+      clearTimeout(timer); signal.removeEventListener("abort", onAbort);
+      audio.removeAttribute("src"); audio.load();
+      resolve(v);
+    };
+    const onAbort = () => finish(null);
+    const timer = window.setTimeout(() => finish(null), 10000);
+    signal.addEventListener("abort", onAbort);
+    audio.preload = "metadata";
+    audio.onloadedmetadata = () =>
+      finish(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration * 1000 : null);
+    audio.onerror = () => finish(null);
+    audio.src = `/api/chat/${id}/media`;
+  });
+}
+async function decodeDuration(id: number, signal: AbortSignal): Promise<number | null> {
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  signal.addEventListener("abort", onAbort);
+  const timer = window.setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const r = await fetch(`/api/chat/${id}/media`, { credentials: "include", signal: ctrl.signal });
+    if (!r.ok) return null;
+    const buf = await r.arrayBuffer();
+    if (signal.aborted) return null;
+    const Ctx = window.OfflineAudioContext || (window as any).webkitOfflineAudioContext;
+    const ctx = Ctx ? new Ctx(1, 1, 44100) : new AudioContext();
+    const audio = await ctx.decodeAudioData(buf);
+    return audio.duration > 0 ? audio.duration * 1000 : null;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+const historyDurations = new HistoryDurations(
+  s.me,
+  (id, signal) => resolveDurationMs({
+    metadata: () => metadataDuration(id, signal),
+    decode: () => decodeDuration(id, signal),
+  }),
+  (id, ms) => { if (!stopped && syncState.setDuration(id, ms)) publish(); },
+);
+let voiceObserver: IntersectionObserver | null = null;
+const observedRows = new WeakSet<Element>();
+function scanVoiceRows() {
+  if (stopped || !box.value || typeof IntersectionObserver === "undefined") return;
+  voiceObserver ??= new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const id = Number((entry.target as HTMLElement).dataset.id) || 0;
+      if (!id) continue;
+      const msg = syncState.msgs.find((m) => m.id === id);
+      if (entry.isIntersecting && !document.hidden && msg?.duration_ms == null)
+        historyDurations.enqueue(id);
+      else historyDurations.cancelQueued(id); // offscreen: drop queued work
+    }
+  }, { root: box.value, threshold: 0.05 });
+  const view = box.value.getBoundingClientRect();
+  for (const row of box.value.querySelectorAll<HTMLElement>('.row[data-kind="voice"]')) {
+    if (!observedRows.has(row)) { observedRows.add(row); voiceObserver.observe(row); }
+    // Also enqueue rows already on screen: the observer does not
+    // re-fire for a row that was visible while backgrounded, and
+    // enqueue() dedupes/cools down, so rescanning is harmless.
+    const id = Number(row.dataset.id) || 0;
+    const msg = syncState.msgs.find((m) => m.id === id);
+    const r = row.getBoundingClientRect();
+    if (id && !document.hidden && msg?.duration_ms == null &&
+        r.bottom > view.top && r.top < view.bottom)
+      historyDurations.enqueue(id);
+  }
+}
+
 // --- Visible-area management (iOS keyboard) ---
 // The chat container is sized to the visual viewport, so the input bar
 // sits directly above the keyboard with no leftover navigation reserve.
@@ -188,10 +278,11 @@ function onOrient() {
   maxVvHeight = 0; // re-baseline after rotation
   scheduleViewport();
 }
-type Snap={kind:string;body:string;file?:File;id:string};
+type Snap={kind:string;body:string;file?:File;id:string;duration_ms?:number};
 async function deliver(snap:Snap):Promise<boolean>{
   const fd=new FormData(); fd.append("kind",snap.kind); fd.append("body",snap.body);
   fd.append("request_id",snap.id); if(snap.file) fd.append("file",snap.file);
+  if(snap.duration_ms) fd.append("duration_ms",String(snap.duration_ms));
   try{
     const r=await fetch("/api/chat",{method:"POST",credentials:"include",headers:{"X-Home":"1"},body:fd});
     if(!r.ok) throw Error();
@@ -199,8 +290,8 @@ async function deliver(snap:Snap):Promise<boolean>{
     syncState.applySent(msg); publish(); void scroll(); return true;
   }catch{ return false; }
 }
-async function send(kind="text", body=text.value, file?:File){
-  const snap:Snap={kind,body,file,id:crypto.randomUUID()};
+async function send(kind="text", body=text.value, file?:File, duration_ms?:number){
+  const snap:Snap={kind,body,file,id:crypto.randomUUID(),duration_ms};
   if(kind==="text"){ if(!body.trim()) return; if(text.value===body) text.value=""; }
   showEmoji.value=showPlus.value=false;
   if(!(await deliver(snap))){ if(!stopped){ failed.value.push(snap); home.toast("没发出去，点重试"); } }
@@ -217,6 +308,7 @@ function onFile(e:Event){ const f=(e.target as HTMLInputElement).files?.[0]; if(
 let rec:MediaRecorder|null=null, stream:MediaStream|null=null, chunks:Blob[]=[];
 let recCancelled=false, recStartY=0, recTimer=0, starting=false;
 const recSession=new RecorderSession();
+const voiceTimer=new VoiceTimer();
 function releaseMic(){ stream?.getTracks().forEach(tr=>tr.stop()); stream=null; }
 async function recDown(e:PointerEvent){
   if(rec||starting) return; starting=true; recCancelled=false; cancelHint.value=false; recStartY=e.clientY;
@@ -225,16 +317,28 @@ async function recDown(e:PointerEvent){
     const got=await navigator.mediaDevices.getUserMedia({audio:true});
     stream=recSession.settle(session,got);
     if(!stream||stopped||!voiceMode.value){ releaseMic(); return; }
-    chunks=[]; rec=new MediaRecorder(stream);
-    const mime=rec.mimeType||"audio/mp4";
+    // Pick a supported container explicitly (same order as
+    // Recorder.vue): rec.mimeType can be empty, and guessing mp4 for
+    // a WebM recording makes the server reject the voice.
+    const mime=["audio/mp4","audio/webm","audio/ogg"]
+      .find(m=>MediaRecorder.isTypeSupported(m));
+    if(!mime) throw Error();
+    chunks=[]; rec=new MediaRecorder(stream,{mimeType:mime});
     rec.ondataavailable=(ev)=>chunks.push(ev.data);
+    rec.onstart=()=>{
+      // Timing starts only when the recorder truly starts: permission
+      // wait before this point is not part of the voice.
+      voiceTimer.start(performance.now()); recording.value=true;
+      recTimer=window.setTimeout(()=>{ if(rec) rec.stop(); },60000);
+    };
     rec.onstop=()=>{
-      clearTimeout(recTimer); releaseMic(); const done=rec; rec=null; recording.value=false;
-      if(!recCancelled&&chunks.length) void send("voice","",new File(chunks,"v",{type:mime}));
+      clearTimeout(recTimer); releaseMic(); rec=null; recording.value=false;
+      const durationMs=voiceTimer.freeze(performance.now()) ?? undefined;
+      if(!recCancelled&&chunks.length)
+        void send("voice","",new File(chunks,"v",{type:mime}),durationMs);
       chunks=[];
     };
-    rec.start(); recording.value=true;
-    recTimer=window.setTimeout(()=>{ if(rec) rec.stop(); },60000);
+    rec.start();
   }catch{ releaseMic(); home.toast("麦克风没打开，检查权限"); }
   finally{ starting=false; }
 }
@@ -242,25 +346,52 @@ function recMove(e:PointerEvent){ cancelHint.value=recStartY-e.clientY>70; recCa
 function recUp(){ recSession.invalidate(); if(rec) rec.stop(); }
 function recCancel(){ recSession.invalidate(); recCancelled=true; if(rec) rec.stop(); }
 function onHide(){ if(stopped) return; if(document.hidden){ recCancel(); stopVoice(); } else void load(); }
-// single playback, tap again to stop
+// Single playback, tap again to stop. playSeq invalidates in-flight
+// fetch/decode when switching, stopping, hiding or unmounting, so a
+// stale request can never start sound late. Total seconds stay on
+// screen; bars colour in as progress advances.
 let audioCtx:AudioContext|null=null, audioSrc:AudioBufferSourceNode|null=null;
-function stopVoice(){ try{audioSrc?.stop();}catch{} audioSrc=null; playingId.value=0; }
+let playSeq=0, playRaf=0, playStartedAt=0, playTotalMs=0;
+const playProgress=ref(0);
+function stopVoice(){
+  playSeq++; cancelAnimationFrame(playRaf);
+  try{audioSrc?.stop();}catch{} audioSrc=null; playingId.value=0; playProgress.value=0;
+}
+function tickProgress(seq:number){
+  if(seq!==playSeq||!playingId.value) return;
+  playProgress.value=playTotalMs>0
+    ? Math.min(1,(performance.now()-playStartedAt)/playTotalMs) : 0;
+  playRaf=requestAnimationFrame(()=>tickProgress(seq));
+}
 async function playVoice(id:number){
   if(playingId.value===id) return stopVoice();
   stopVoice();
+  const seq=++playSeq;
   try{
     const r=await fetch(`/api/chat/${id}/media`,{credentials:"include"});
     if(!r.ok) throw Error();
     const buf=await r.arrayBuffer();
-    if(stopped) return;
+    if(stopped||seq!==playSeq) return;
     audioCtx??=new AudioContext();
     const audio=await audioCtx.decodeAudioData(buf);
-    if(stopped) return;
+    if(stopped||seq!==playSeq||document.hidden) return;
+    const msg=msgs.value.find(m=>m.id===id);
+    playTotalMs=msg?.duration_ms ?? Math.round(audio.duration*1000);
+    if(msg?.duration_ms==null&&syncState.setDuration(id,playTotalMs)) publish();
     audioSrc=audioCtx.createBufferSource(); audioSrc.buffer=audio;
     audioSrc.connect(audioCtx.destination); playingId.value=id;
-    audioSrc.onended=()=>{ if(playingId.value===id) playingId.value=0; };
+    playStartedAt=performance.now(); playProgress.value=0;
+    audioSrc.onended=()=>{
+      if(seq===playSeq){ playingId.value=0; playProgress.value=0; audioSrc=null; }
+    };
     audioSrc.start();
-  }catch{ playingId.value=0; home.toast("语音播放失败"); }
+    tickProgress(seq);
+  }catch{ if(seq===playSeq){ playingId.value=0; home.toast("语音播放失败"); } }
+}
+function voiceAria(m:Msg){
+  const s=voiceSeconds(m.duration_ms);
+  const tail=s===null?"":`，${s} 秒`;
+  return playingId.value===m.id?`停止语音${tail}`:`播放语音${tail}`;
 }
 const fmt = (t: number) => new Date(t * 1000).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const gap = (i: number) => i === 0 || msgs.value[i].created - msgs.value[i-1].created > 300;
@@ -278,6 +409,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   stopped=true; ctrl?.abort(); clearInterval(timer); recCancel(); releaseMic(); stopVoice();
+  historyDurations.dispose(); voiceObserver?.disconnect(); voiceObserver=null;
   document.removeEventListener("visibilitychange", onHide);
   if (raf) cancelAnimationFrame(raf);
   window.visualViewport?.removeEventListener("resize", scheduleViewport);
@@ -302,12 +434,16 @@ defineEmits(["exit"]);
     <div ref="box" class="msgs" @scroll="onScroll">
       <template v-for="(m, i) in msgs" :key="m.id">
         <p v-if="gap(i)" class="time">{{ fmt(m.created) }}</p>
-        <div class="row" :data-id="m.id" :class="{ mine: m.uid === s.me }">
+        <div class="row" :data-id="m.id" :data-kind="m.kind" :class="{ mine: m.uid === s.me }">
           <img class="avatar" :src="stickerUrl(m.uid === 1 ? 'bear-idle' : 'bunny-idle')" alt="" />
           <div class="bubble" :class="{ sticker: m.kind === 'sticker', media: m.kind === 'image' }">
             <img v-if="m.kind === 'sticker'" :src="stickerUrl(m.body)" alt="贴纸" />
             <img v-else-if="m.kind === 'image'" :src="`/api/chat/${m.id}/media`" alt="图片" loading="lazy" @click="preview = m.id" />
-            <button v-else-if="m.kind === 'voice'" class="voice-btn" @click="playVoice(m.id)">{{ playingId===m.id ? "■ 停止" : "▶ 语音" }}</button>
+            <button v-else-if="m.kind === 'voice'" class="voice-btn" :style="{ width: voiceWidth(m.duration_ms) + 'px' }" :aria-label="voiceAria(m)" @click="playVoice(m.id)">
+              <span class="voice-icon" aria-hidden="true">{{ playingId===m.id ? "■" : "▶" }}</span>
+              <span class="wave" aria-hidden="true"><i v-for="(h, bi) in voiceBars(m.duration_ms)" :key="bi" :class="{ played: playingId===m.id && bi < playProgress * voiceBars(m.duration_ms).length }" :style="{ height: h + 'px' }"></i></span>
+              <span class="voice-sec">{{ voiceLabel(m.duration_ms) }}</span>
+            </button>
             <span v-else>{{ m.body }}</span>
           </div>
         </div>
@@ -371,5 +507,10 @@ footer input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;f
 .bubble.me *{color:#fff!important}
 .bubble.peer{background:#fffdf8!important;color:#4a3423!important;border:1px solid #e8d5b8}
 .chat-preview{position:fixed;inset:0;z-index:200;background:#000e;display:grid;place-items:center}.chat-preview img{max-width:100%;max-height:100%;object-fit:contain}
-.new-below{position:absolute;right:var(--chat-col-pad);bottom:150px;z-index:5;background:#b94f40;color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:800;box-shadow:0 6px 16px rgba(185,79,64,.35)}.failed{flex:none;display:flex;gap:10px;align-items:center;padding:8px var(--chat-col-pad);color:#b94f40;font-size:13px}.failed button{background:#fffaf2;border:1px solid #e8b4a6;border-radius:999px;padding:5px 12px;color:#b94f40;font-weight:800}.hold{touch-action:none;user-select:none;-webkit-user-select:none}.voice-btn{background:none;border:0;font-size:16px;color:inherit;padding:4px 8px}
+.new-below{position:absolute;right:var(--chat-col-pad);bottom:150px;z-index:5;background:#b94f40;color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:800;box-shadow:0 6px 16px rgba(185,79,64,.35)}.failed{flex:none;display:flex;gap:10px;align-items:center;padding:8px var(--chat-col-pad);color:#b94f40;font-size:13px}.failed button{background:#fffaf2;border:1px solid #e8b4a6;border-radius:999px;padding:5px 12px;color:#b94f40;font-weight:800}.hold{touch-action:none;user-select:none;-webkit-user-select:none}.voice-btn{display:flex;align-items:center;gap:8px;max-width:min(196px,58vw);height:30px;box-sizing:border-box;background:none;border:0;font-size:15px;color:inherit;padding:2px 2px;cursor:pointer}
+.voice-icon{flex:none;font-size:13px;line-height:1}
+.wave{flex:1;display:flex;align-items:center;gap:3px;min-width:0}
+.wave i{flex:none;width:3px;border-radius:2px;background:currentColor;opacity:.35}
+.wave i.played{background:#b94f40;opacity:1}
+.voice-sec{flex:none;min-width:30px;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
 </style>

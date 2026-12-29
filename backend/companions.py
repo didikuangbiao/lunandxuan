@@ -428,20 +428,20 @@ def register(app, auth, now, zone, clean_photo):
         limit = max(1, min(limit, 100))
         if before:
             rows = db.execute(
-                "SELECT id,uid,kind,body,created FROM chat_messages WHERE id<? ORDER BY id DESC LIMIT ?",
+                "SELECT id,uid,kind,body,created,duration_ms FROM chat_messages WHERE id<? ORDER BY id DESC LIMIT ?",
                 (before, limit + 1),
             ).fetchall()[::-1]
             has_more = len(rows) > limit
             rows = rows[-limit:] if has_more else rows
         elif after:
             rows = db.execute(
-                "SELECT id,uid,kind,body,created FROM chat_messages WHERE id>? ORDER BY id LIMIT ?",
+                "SELECT id,uid,kind,body,created,duration_ms FROM chat_messages WHERE id>? ORDER BY id LIMIT ?",
                 (after, limit),
             ).fetchall()
             has_more = False
         else:  # first screen: latest page, not the oldest 200
             rows = db.execute(
-                "SELECT id,uid,kind,body,created FROM chat_messages ORDER BY id DESC LIMIT ?",
+                "SELECT id,uid,kind,body,created,duration_ms FROM chat_messages ORDER BY id DESC LIMIT ?",
                 (limit + 1,),
             ).fetchall()[::-1]
             has_more = len(rows) > limit
@@ -480,15 +480,27 @@ def register(app, auth, now, zone, clean_photo):
 
     @app.post("/api/chat")
     def chat_send(kind: str = Form("text"), body: str = Form("", max_length=2000),
-                  request_id: str = Form(""),
+                  request_id: str = Form(""), duration_ms: str = Form(""),
                   file: UploadFile | None = None, user=auth):
         db, u = user
         require(kind in ("text", "image", "voice", "sticker"), "消息类型不支持")
         rid = idempotent.request_id(request_id)
         old = idempotent.existing(db, "chat_messages", u, rid)
         if old:
+            # Idempotent retry: original row wins, duration is never
+            # overwritten and no second push is enqueued.
             return {"id": old["id"], "uid": u, "kind": old["kind"],
-                    "body": old["body"], "created": old["created"], "duplicate": True}
+                    "body": old["body"], "created": old["created"],
+                    "duration_ms": old["duration_ms"], "duplicate": True}
+        # Optional for old clients; when present it must be whole
+        # milliseconds within the 60s recording cap. Only voice rows
+        # store it (below), other kinds ignore the field entirely.
+        duration = None
+        if duration_ms != "":
+            require(duration_ms.isascii() and duration_ms.isdigit(),
+                    "语音时长无效")
+            duration = int(duration_ms)
+            require(1 <= duration <= 60000, "语音时长无效")
         t = now(); mime = media = None
         body = body.strip()
         if kind == "sticker":
@@ -507,12 +519,14 @@ def register(app, auth, now, zone, clean_photo):
                 require(kind == "image" and mime.startswith("image/"), "图片格式不支持")
                 media = clean_photo(file); mime = "image/jpeg"; body = ""
         require(body or media, "消息不能为空")
+        if kind != "voice":
+            duration = None
         cur = db.execute(
-            "INSERT INTO chat_messages(uid,kind,body,created,mime,media,client_id) VALUES(?,?,?,?,?,?,?)",
-            (u, kind, body, t, mime, media, rid))
+            "INSERT INTO chat_messages(uid,kind,body,created,mime,media,client_id,duration_ms) VALUES(?,?,?,?,?,?,?,?)",
+            (u, kind, body, t, mime, media, rid, duration))
         push.enqueue(db, u, "chat", t)
         return {"id": cur.lastrowid, "uid": u, "kind": kind, "body": body,
-                "created": t, "duplicate": False}
+                "created": t, "duration_ms": duration, "duplicate": False}
 
     @app.get("/api/chat/{key}/media")
     def chat_media(key: int, user=auth):
